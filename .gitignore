@@ -7,7 +7,7 @@ build/
 venv/
 .env
 !.env.example
-data/
+/data/
 *.faiss
 *.pkl
 *.bin
