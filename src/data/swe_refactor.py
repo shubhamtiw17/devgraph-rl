@@ -64,13 +64,14 @@ class Instance(BaseModel):
     sourceCodeAfterRefactoring: str
     sourceCodeBeforeForWhole: str
     sourceCodeAfterForWhole: str
-    diffLocations: list[dict]
     compileCommand: str
-    compileJDK: int
-    isPureRefactoring: bool
-    compileResultBefore: bool
-    compileResultCurrent: bool
-    hasTestC: bool
+    # Present in most but not all instances in the release.
+    diffLocations: list[dict] = []
+    compileJDK: int | None = None
+    isPureRefactoring: bool | None = None
+    compileResultBefore: bool | None = None
+    compileResultCurrent: bool | None = None
+    hasTestC: bool | None = None
 
     @property
     def split(self) -> str:
@@ -94,6 +95,14 @@ def load(path: Path | str = DEFAULT_PATH) -> list[Instance]:
     return items
 
 
+def field_coverage(path: Path | str = DEFAULT_PATH) -> dict[str, int]:
+    """How many instances lack each field (only fields missing somewhere are listed)."""
+    raw = json.loads(Path(path).read_text())
+    keys = set().union(*(r.keys() for r in raw))
+    missing = {k: sum(k not in r for r in raw) for k in keys}
+    return {k: n for k, n in sorted(missing.items(), key=lambda x: -x[1]) if n}
+
+
 def split(items: list[Instance]) -> dict[str, list[Instance]]:
     out: dict[str, list[Instance]] = {"train": [], "test": []}
     for i in items:
@@ -108,7 +117,9 @@ def stats(items: list[Instance]) -> dict:
             "instances": len(xs),
             "projects": dict(Counter(x.projectName for x in xs).most_common()),
             "types": dict(Counter(x.type for x in xs).most_common()),
-            "jdks": dict(Counter(x.compileJDK for x in xs).most_common()),
+            "jdks": dict(Counter(str(x.compileJDK) for x in xs).most_common()),
+            "without_tests": sum(x.hasTestC is False for x in xs),
+            "has_test_unknown": sum(x.hasTestC is None for x in xs),
         }
         for name, xs in parts.items()
     }
@@ -125,6 +136,7 @@ def write_split(items: list[Instance], path: Path = SPLIT_PATH) -> None:
 
 
 if __name__ == "__main__":
+    print("fields missing in some instances:", field_coverage() or "none")
     data = load()
     s = stats(data)
     for name in ("train", "test"):
@@ -132,6 +144,7 @@ if __name__ == "__main__":
         print(f"\n== {name}: {p['instances']} instances, {len(p['projects'])} projects ==")
         print("  types:", p["types"])
         print("  JDKs: ", p["jdks"])
+        print(f"  hasTestC false: {p['without_tests']}, unknown: {p['has_test_unknown']}")
         print("  projects:", p["projects"])
     write_split(data)
     print(f"\nSplit written to {SPLIT_PATH}")

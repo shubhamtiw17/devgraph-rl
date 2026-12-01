@@ -43,3 +43,13 @@ def test_write_split(tmp_path):
     sr.write_split(sr.load(FIX), out)
     d = json.loads(out.read_text())
     assert d["test"] == ["id1", "id2"] and d["train"] == ["id0", "id3"]
+
+
+def test_optional_fields_may_be_missing(tmp_path):
+    rows = json.loads(FIX.read_text())
+    del rows[0]["hasTestC"], rows[0]["compileJDK"]
+    p = tmp_path / "missing.json"
+    p.write_text(json.dumps(rows))
+    items = sr.load(p)
+    assert items[0].hasTestC is None and items[0].compileJDK is None
+    assert sr.field_coverage(p) == {"hasTestC": 1, "compileJDK": 1}
