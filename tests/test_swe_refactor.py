@@ -53,3 +53,12 @@ def test_optional_fields_may_be_missing(tmp_path):
     items = sr.load(p)
     assert items[0].hasTestC is None and items[0].compileJDK is None
     assert sr.field_coverage(p) == {"hasTestC": 1, "compileJDK": 1}
+
+
+@pytest.mark.parametrize("raw,want", [(1.8, 8), ("1.8", 8), (11, 11), ("17", 17), (None, None)])
+def test_jdk_normalised(raw, want, tmp_path):
+    rows = json.loads(FIX.read_text())
+    rows[0]["compileJDK"] = raw
+    p = tmp_path / "jdk.json"
+    p.write_text(json.dumps(rows))
+    assert sr.load(p)[0].compileJDK == want

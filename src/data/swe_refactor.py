@@ -8,7 +8,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 DEFAULT_PATH = Path("data/swe_refactor/extracted/SWE-Refactor/pure_refactoring_data.json")
 SPLIT_PATH = Path("data/splits/swe_refactor_split.json")
@@ -72,6 +72,18 @@ class Instance(BaseModel):
     compileResultBefore: bool | None = None
     compileResultCurrent: bool | None = None
     hasTestC: bool | None = None
+    testResult: object | None = None
+
+    @field_validator("compileJDK", mode="before")
+    @classmethod
+    def _jdk(cls, v):
+        """Normalise '1.8' / 1.8 -> 8, '11' -> 11."""
+        if v is None or v == "":
+            return None
+        s = str(v).strip()
+        if s.startswith("1."):
+            s = s[2:]
+        return int(float(s))
 
     @property
     def split(self) -> str:
@@ -118,8 +130,7 @@ def stats(items: list[Instance]) -> dict:
             "projects": dict(Counter(x.projectName for x in xs).most_common()),
             "types": dict(Counter(x.type for x in xs).most_common()),
             "jdks": dict(Counter(str(x.compileJDK) for x in xs).most_common()),
-            "without_tests": sum(x.hasTestC is False for x in xs),
-            "has_test_unknown": sum(x.hasTestC is None for x in xs),
+            "no_test_result": sum(x.testResult in (None, "", [], {}) for x in xs),
         }
         for name, xs in parts.items()
     }
@@ -138,13 +149,15 @@ def write_split(items: list[Instance], path: Path = SPLIT_PATH) -> None:
 if __name__ == "__main__":
     print("fields missing in some instances:", field_coverage() or "none")
     data = load()
+    tr = [i.testResult for i in data if i.testResult is not None]
+    print("testResult type:", type(tr[0]).__name__, "| example:", str(tr[0])[:300])
     s = stats(data)
     for name in ("train", "test"):
         p = s[name]
         print(f"\n== {name}: {p['instances']} instances, {len(p['projects'])} projects ==")
         print("  types:", p["types"])
         print("  JDKs: ", p["jdks"])
-        print(f"  hasTestC false: {p['without_tests']}, unknown: {p['has_test_unknown']}")
+        print(f"  without testResult: {p['no_test_result']}")
         print("  projects:", p["projects"])
     write_split(data)
     print(f"\nSplit written to {SPLIT_PATH}")
