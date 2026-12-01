@@ -21,11 +21,17 @@ dev = ["pytest", "pytest-asyncio", "ruff", "mypy"]
 # GPU machines only (Linux + CUDA); install in week 4
 train = ["verl", "peft", "trl", "vllm", "wandb"]
 
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+pythonpath = ["."]
 testpaths = ["tests"]
 norecursedirs = ["src", ".venv", ".git", "data"]
