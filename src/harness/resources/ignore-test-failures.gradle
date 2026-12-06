@@ -1,0 +1,4 @@
+// Mounted by the harness: run every test and record failures instead of stopping.
+allprojects {
+    tasks.withType(Test).configureEach { ignoreFailures = true }
+}

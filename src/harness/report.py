@@ -37,8 +37,16 @@ def main() -> None:
     a = ap.parse_args()
     last = latest()
     for p, r in sorted(last.items()):
-        print(f"{'PASS' if r['ok'] else 'FAIL'}  {p:28s} JDK {r['jdk']:>2}  {r['seconds']:>7}s  fixes={r.get('fixes') or []}")
-    print(f"\n{sum(r['ok'] for r in last.values())}/{len(last)} projects pass")
+        nf = len(r.get("failed_tests") or [])
+        print(f"{'PASS' if r['ok'] else 'FAIL'}  {p:28s} JDK {r['jdk']:>2}  {r['seconds']:>7}s  "
+              f"tests={r.get('tests_total', 0):>6} failed={nf:>3}")
+    print(f"\n{sum(r['ok'] for r in last.values())}/{len(last)} projects compile and run tests")
+    if a.errors:
+        for p, r in sorted(last.items()):
+            if r["ok"] and r.get("failed_tests"):
+                print(f"\n----- {p}: {len(r['failed_tests'])} failing test(s) at reference -----")
+                for t in r["failed_tests"][:10]:
+                    print("  ", t)
     if a.errors:
         for p, r in sorted(last.items()):
             if r["ok"]:

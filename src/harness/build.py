@@ -20,6 +20,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from src.data.swe_refactor import Instance, load
+from src.harness.junit_xml import parse_reports
 
 DATA = Path("data")
 REPOS, WORK, LOGS, CACHE = DATA / "repos", DATA / "work", DATA / "logs", DATA / "cache"
@@ -31,6 +32,8 @@ IMAGES = {8: "maven:3.9-eclipse-temurin-8", 11: "maven:3.9-eclipse-temurin-11",
           17: "maven:3.9-eclipse-temurin-17", 21: "maven:3.9-eclipse-temurin-21"}
 DEFAULT_JDK = 17
 CONTAINER_REPOS = "/repos"
+RESOURCES = Path(__file__).parent / "resources"
+GRADLE_INIT = "/harness/ignore-test-failures.gradle"
 TIMEOUT_S = 60 * 60
 
 
@@ -41,11 +44,14 @@ class BuildResult:
     state: str
     commit: str
     jdk: int
-    ok: bool
+    ok: bool                    # compiled and the test phase ran to the end
     exit_code: int
     seconds: float
     log: str
     fixes: list[str] | None = None
+    tests_total: int = 0
+    tests_skipped: int = 0
+    failed_tests: list[str] | None = None
 
 
 def run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> subprocess.CompletedProcess:
@@ -118,6 +124,7 @@ def docker_cmd(workdir: Path, jdk: int, command: str) -> list[str]:
         "-v", f"{host_path(workdir)}:/work",
         # worktree .git files point at /repos/<project>/.git/worktrees/<name>
         "-v", f"{host_path(REPOS)}:{CONTAINER_REPOS}",
+        "-v", f"{host_path(RESOURCES)}:/harness:ro",
         "-v", f"{host_path(CACHE / 'm2')}:/root/.m2",
         "-v", f"{host_path(CACHE / 'gradle')}:/root/.gradle",
         "-w", "/work",
@@ -171,6 +178,12 @@ def effective_command(inst: Instance) -> tuple[str, list[str]]:
     if is_mvn and "-Dtest=" in cmd and "failIfNoSpecifiedTests" not in cmd:
         cmd += " -Dsurefire.failIfNoSpecifiedTests=false"
         fixes.append("allow -Dtest patterns that match nothing")
+    if is_mvn and "maven.test.failure.ignore" not in cmd:
+        cmd += " -Dmaven.test.failure.ignore=true"
+        fixes.append("record test failures instead of stopping")
+    if is_gradle and GRADLE_INIT not in cmd:
+        cmd += f" --init-script {GRADLE_INIT} --continue"
+        fixes.append("record test failures instead of stopping")
     if is_mvn and " -B" not in cmd:
         cmd += " -B"
         fixes.append("maven batch mode")
@@ -205,11 +218,13 @@ def build(inst: Instance, state: str = "after", keep: bool = False) -> BuildResu
     except subprocess.TimeoutExpired as e:
         command, fixes = effective_command(inst)
         code, out = 124, f"TIMEOUT after {TIMEOUT_S}s\n{e.stdout or ''}{e.stderr or ''}"
+    outcome = parse_reports(wt)
     log.write_text(f"$ {command}\n# dataset: {inst.compileCommand}\n# fixes: {fixes}\n\n{out}")
     if not keep:
         remove_worktree(repo, wt)
     res = BuildResult(inst.uniqueId, inst.projectName, state, commit, jdk,
-                      code == 0, code, round(time.time() - t0, 1), str(log), fixes)
+                      code == 0, code, round(time.time() - t0, 1), str(log), fixes,
+                      outcome.total, outcome.skipped, sorted(outcome.failed))
     with RESULTS.open("a") as f:
         f.write(json.dumps(asdict(res)) + "\n")
     return res
@@ -252,7 +267,9 @@ def main() -> None:
     for inst in todo:
         print(f"-> {inst.projectName:28s} JDK {inst.compileJDK}  {inst.uniqueId[:20]}...", flush=True)
         r = build(inst, a.state, a.keep)
-        print(f"   {'PASS' if r.ok else 'FAIL'}  exit={r.exit_code}  {r.seconds}s  log={r.log}", flush=True)
+        nf = len(r.failed_tests or [])
+        print(f"   {'PASS' if r.ok else 'FAIL'}  exit={r.exit_code}  {r.seconds}s  "
+              f"tests={r.tests_total} failed={nf}  log={r.log}", flush=True)
 
 
 if __name__ == "__main__":

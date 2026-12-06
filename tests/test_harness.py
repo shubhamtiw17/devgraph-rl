@@ -59,6 +59,7 @@ def test_docker_cmd_image_and_mounts(tmp_path, monkeypatch):
     assert any(c.endswith(":/root/.m2") for c in cmd)
     assert f"{hb.host_path(hb.REPOS)}:/repos" in cmd     # git worktrees resolve in-container
     assert "safe.directory" in cmd[-1]
+    assert any(c.endswith(":/harness:ro") for c in cmd)
     assert hb.docker_cmd(tmp_path, 99, "x")[cmd.index("maven:3.9-eclipse-temurin-8")] == hb.IMAGES[17]
 
 
@@ -81,9 +82,9 @@ def test_effective_command_fixes():
     assert c.count("'") == 2 and "failIfNoSpecifiedTests=false" in c and " -B" in c
     assert "closed unbalanced quote" in f
     c, f = hb.effective_command(_inst(cmd="./gradlew clean build"))
-    assert c == "./gradlew clean build --no-build-cache" and len(f) == 1
+    assert "--no-build-cache" in c and f"--init-script {hb.GRADLE_INIT} --continue" in c
     c, f = hb.effective_command(_inst(cmd="mvn -B package"))
-    assert c == "mvn -B package" and f == []
+    assert c == "mvn -B package -Dmaven.test.failure.ignore=true"
 
 
 def test_error_excerpt_skips_passing_summaries(tmp_path):
