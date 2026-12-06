@@ -21,7 +21,7 @@ def test_split_is_project_disjoint():
     test_p = {i.projectName for i in parts["test"]}
     assert train_p.isdisjoint(test_p)
     assert test_p <= sr.TEST_PROJECTS
-    assert {i.uniqueId for i in parts["test"]} == {"id1", "id2"}
+    assert {i.uniqueId for i in parts["test"]} == {"id2"}
 
 
 def test_all_projects_have_urls():
@@ -42,7 +42,7 @@ def test_write_split(tmp_path):
     out = tmp_path / "split.json"
     sr.write_split(sr.load(FIX), out)
     d = json.loads(out.read_text())
-    assert d["test"] == ["id1", "id2"] and d["train"] == ["id0", "id3"]
+    assert d["test"] == ["id2"] and d["train"] == ["id0", "id1", "id3"]
 
 
 def test_optional_fields_may_be_missing(tmp_path):

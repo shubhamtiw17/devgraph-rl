@@ -35,10 +35,11 @@ REPO_URLS: dict[str, str] = {
     "zxing": "https://github.com/zxing/zxing.git",
 }
 
-# Fixed project-disjoint split (6 test projects, ~1/3 of instances, mixed domains:
-# static analysis, IO utils, ORM, parser, JSON, decompiler). Never changed after release.
+# Frozen project-disjoint split (2026-12-06). Chosen by src/data/split_search.py:
+# rank 1 of all 6-project test sets, JS divergence of type mix 0.0082 (hand-picked
+# split was 0.1315); 348 test instances (32%). Never changed after this commit.
 TEST_PROJECTS: frozenset[str] = frozenset(
-    {"pmd", "commons-io", "hibernate-orm", "javaparser", "gson", "jadx"}
+    {"commons-io", "gson", "hibernate-search", "junit4", "junit5", "shenyu"}
 )
 
 REFACTORING_TYPES = (
