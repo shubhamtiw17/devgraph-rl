@@ -62,3 +62,9 @@ def test_jdk_normalised(raw, want, tmp_path):
     p = tmp_path / "jdk.json"
     p.write_text(json.dumps(rows))
     assert sr.load(p)[0].compileJDK == want
+
+
+def test_excluded_projects_dropped(tmp_path, monkeypatch):
+    monkeypatch.setattr(sr, "EXCLUDED_PROJECTS", {"checkstyle": "test"})
+    assert {i.projectName for i in sr.load(FIX)} == {"guava", "pmd", "gson"}
+    assert len(sr.load(FIX, include_excluded=True)) == 4

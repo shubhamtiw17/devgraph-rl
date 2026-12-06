@@ -42,6 +42,12 @@ TEST_PROJECTS: frozenset[str] = frozenset(
     {"commons-io", "gson", "hibernate-search", "junit4", "junit5", "shenyu"}
 )
 
+# Projects removed from all experiments, with the reason (reported in the paper).
+EXCLUDED_PROJECTS: dict[str, str] = {
+    "shardingsphere-elasticjob": "build needs sibling SNAPSHOT modules that are neither in the "
+                                 "reactor nor published; 3 train instances, 0 test",
+}
+
 REFACTORING_TYPES = (
     "Extract Method", "Move Method", "Extract And Move Method",
     "Inline Method", "Move And Rename Method", "Move And Inline Method",
@@ -95,8 +101,10 @@ class Instance(BaseModel):
         return REPO_URLS[self.projectName]
 
 
-def load(path: Path | str = DEFAULT_PATH) -> list[Instance]:
+def load(path: Path | str = DEFAULT_PATH, include_excluded: bool = False) -> list[Instance]:
     raw = json.loads(Path(path).read_text())
+    if not include_excluded:
+        raw = [r for r in raw if r.get("projectName") not in EXCLUDED_PROJECTS]
     items = [Instance.model_validate(r) for r in raw]
     ids = [i.uniqueId for i in items]
     if len(ids) != len(set(ids)):

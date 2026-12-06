@@ -73,11 +73,14 @@ def commit_for(inst: Instance, state: str, repo: Path) -> str:
 
 
 def make_worktree(repo: Path, commit: str, dest: Path) -> Path:
+    # host_path(): git writes these paths into .git pointer files, which must match the
+    # case-sensitive mount inside the container.
     if dest.exists():
-        run(["git", "worktree", "remove", "--force", str(dest.resolve())], cwd=repo, check=False)
+        run(["git", "worktree", "remove", "--force", host_path(dest)], cwd=host_path(repo), check=False)
         shutil.rmtree(dest, ignore_errors=True)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    run(["git", "worktree", "add", "--detach", str(dest.resolve()), commit], cwd=repo)
+    run(["git", "worktree", "prune"], cwd=host_path(repo), check=False)
+    run(["git", "worktree", "add", "--detach", host_path(dest), commit], cwd=host_path(repo))
     return dest
 
 
@@ -118,7 +121,6 @@ def docker_cmd(workdir: Path, jdk: int, command: str) -> list[str]:
 
 # Per-project extra arguments, appended after the generic fixes. Fill only from logs.
 PROJECT_EXTRA: dict[str, str] = {
-    "shardingsphere-elasticjob": "-U",          # stale cached snapshot-resolution failure
     "checkstyle": "-Djava.awt.headless=true",   # GUI tests need no display
 }
 
@@ -126,7 +128,8 @@ PROJECT_EXTRA: dict[str, str] = {
 # identically to every system evaluated; each entry cites the failure it avoids.
 PROJECT_TEST_EXCLUDES: dict[str, list[str]] = {
     # needs git history / a display
-    "checkstyle": ["CommitValidationTest", "TreeTableTest", "MainFrameTest"],
+    "checkstyle": ["CommitValidationTest", "TreeTableTest", "MainFrameTest",
+                   "MainTest#testExistingTargetFileButWithoutReadAccess"],   # root reads anything
     # root ignores read-only permissions
     "commons-io": ["FileUtilsTest#testForceDeleteReadOnlyFile",
                    "FileUtilsDeleteDirectoryLinuxTest#testThrowsOnNullList+testThrowsOnCannotDeleteFile",

@@ -16,7 +16,7 @@ ERROR_RX = re.compile(
     r"\[ERROR\]|BUILD FAILURE|BUILD FAILED|What went wrong|^> |error:|Exception:|"
     r"Tests run:.*(Failures: [1-9]|Errors: [1-9])|FAILED$|<<< (FAILURE|ERROR)"
 )
-NOISE_RX = re.compile(r"Re-run Maven|-X switch|cwiki\.apache|Help 1|^\[ERROR\] *$|For more information")
+NOISE_RX = re.compile(r"^> Task |Re-run Maven|-X switch|cwiki\.apache|Help 1|^\[ERROR\] *$|For more information")
 
 
 def latest() -> dict[str, dict]:
