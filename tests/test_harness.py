@@ -1,0 +1,62 @@
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from src.data.swe_refactor import Instance
+from src.harness import build as hb
+
+
+def _inst(commit="", jdk=11, cmd="mvn -q package", proj="gson", uid="u1"):
+    return Instance.model_validate(dict(
+        uniqueId=uid, projectName=proj, type="Extract Method", description="", commitId=commit,
+        filePathBefore="A", filePathAfter="A", methodNameBefore="m", classNameBefore="c",
+        sourceCodeBeforeRefactoring="", sourceCodeAfterRefactoring="",
+        sourceCodeBeforeForWhole="", sourceCodeAfterForWhole="",
+        compileCommand=cmd, compileJDK=jdk))
+
+
+@pytest.fixture
+def repo(tmp_path):
+    r = tmp_path / "repo"
+    r.mkdir()
+    g = lambda *a: subprocess.run(["git", *a], cwd=r, check=True, capture_output=True, text=True)  # noqa: E731
+    g("init", "-q")
+    g("config", "user.email", "t@t"); g("config", "user.name", "t")
+    (r / "f.txt").write_text("v1"); g("add", "."); g("commit", "-qm", "one")
+    (r / "f.txt").write_text("v2"); g("commit", "-qam", "two")
+    head = g("rev-parse", "HEAD").stdout.strip()
+    parent = g("rev-parse", "HEAD^").stdout.strip()
+    return r, head, parent
+
+
+def test_commit_for_states(repo):
+    r, head, parent = repo
+    inst = _inst(commit=head)
+    assert hb.commit_for(inst, "after", r) == head
+    assert hb.commit_for(inst, "before", r) == parent
+    with pytest.raises(ValueError):
+        hb.commit_for(inst, "middle", r)
+
+
+def test_worktree_checks_out_parent(repo, tmp_path):
+    r, head, parent = repo
+    wt = hb.make_worktree(r, parent, tmp_path / "wt")
+    assert (wt / "f.txt").read_text() == "v1"
+    wt = hb.make_worktree(r, head, tmp_path / "wt")       # re-create over existing
+    assert (wt / "f.txt").read_text() == "v2"
+
+
+def test_docker_cmd_image_and_mounts(tmp_path, monkeypatch):
+    monkeypatch.setattr(hb, "CACHE", tmp_path / "cache")
+    cmd = hb.docker_cmd(tmp_path, 8, "mvn package")
+    assert "maven:3.9-eclipse-temurin-8" in cmd
+    assert cmd[-3:] == ["bash", "-lc", "mvn package"]
+    assert any(c.endswith(":/root/.m2") for c in cmd)
+    assert hb.docker_cmd(tmp_path, 99, "x")[cmd.index("maven:3.9-eclipse-temurin-8")] == hb.IMAGES[17]
+
+
+def test_smoke_set_one_per_project():
+    items = [_inst(uid="b", proj="gson"), _inst(uid="a", proj="gson"), _inst(uid="c", proj="pmd")]
+    s = hb.smoke_set(items)
+    assert [(i.projectName, i.uniqueId) for i in s] == [("gson", "a"), ("pmd", "c")]
