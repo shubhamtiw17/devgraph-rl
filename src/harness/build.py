@@ -113,7 +113,36 @@ def docker_cmd(workdir: Path, jdk: int, command: str) -> list[str]:
 
 
 # Per-project extra arguments, appended after the generic fixes. Fill only from logs.
-PROJECT_EXTRA: dict[str, str] = {}
+PROJECT_EXTRA: dict[str, str] = {
+    "shardingsphere-elasticjob": "-U",          # stale cached snapshot-resolution failure
+    "checkstyle": "-Djava.awt.headless=true",   # GUI tests need no display
+}
+
+# Tests that cannot pass in a root, headless, history-less container. Applied
+# identically to every system evaluated; each entry cites the failure it avoids.
+PROJECT_TEST_EXCLUDES: dict[str, list[str]] = {
+    # needs git history / a display
+    "checkstyle": ["CommitValidationTest", "TreeTableTest", "MainFrameTest"],
+    # root ignores read-only permissions
+    "commons-io": ["FileUtilsTest#testForceDeleteReadOnlyFile",
+                   "FileUtilsDeleteDirectoryLinuxTest#testThrowsOnNullList+testThrowsOnCannotDeleteFile",
+                   "FileUtilsCleanDirectoryTest#testThrowsOnNullList+testThrowsOnCannotDeleteFile",
+                   "FileFilterTest#testCanRead+testCanWrite"],
+    # integration tests need a packaged PMD distribution
+    "pmd": ["*IT"],
+}
+
+
+def add_test_excludes(cmd: str, excludes: list[str]) -> str:
+    """Merge '!X' patterns into an existing -Dtest='...' or add a new one."""
+    pats = ",".join(f"!{e}" for e in excludes)
+    for q in ("'", '"'):
+        key = f"-Dtest={q}"
+        if key in cmd:
+            start = cmd.index(key) + len(key)
+            end = cmd.index(q, start)
+            return cmd[:end] + "," + pats + cmd[end:]
+    return cmd + f" -Dtest='{pats}'"
 
 
 def effective_command(inst: Instance) -> tuple[str, list[str]]:
@@ -133,6 +162,11 @@ def effective_command(inst: Instance) -> tuple[str, list[str]]:
     if is_gradle and "--no-build-cache" not in cmd:
         cmd += " --no-build-cache"
         fixes.append("disable remote gradle build cache")
+    if (ex := PROJECT_TEST_EXCLUDES.get(inst.projectName)) and is_mvn:
+        cmd = add_test_excludes(cmd, ex)
+        if "failIfNoSpecifiedTests" not in cmd:
+            cmd += " -Dsurefire.failIfNoSpecifiedTests=false"
+        fixes.append(f"exclude tests: {ex}")
     if extra := PROJECT_EXTRA.get(inst.projectName):
         cmd += " " + extra
         fixes.append(f"project extra: {extra}")

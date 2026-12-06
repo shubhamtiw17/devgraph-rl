@@ -91,3 +91,14 @@ def test_error_excerpt_skips_passing_summaries(tmp_path):
     out = error_excerpt(str(log))
     assert out == ["[ERROR] Tests run: 3, Failures: 1, Errors: 0 <<< FAILURE!",
                    "[ERROR] Failed to execute goal compile"]
+
+
+def test_add_test_excludes_merges_or_adds():
+    assert hb.add_test_excludes("mvn p -Dtest='!A' -B", ["B", "*IT"]) == "mvn p -Dtest='!A,!B,!*IT' -B"
+    assert hb.add_test_excludes("mvn p", ["X"]) == "mvn p -Dtest='!X'"
+
+
+def test_project_excludes_applied():
+    c, f = hb.effective_command(_inst(proj="pmd", cmd="mvn package"))
+    assert "-Dtest='!*IT'" in c and "failIfNoSpecifiedTests=false" in c
+    assert any(x.startswith("exclude tests") for x in f)
