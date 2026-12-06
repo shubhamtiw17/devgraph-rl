@@ -94,16 +94,20 @@ def host_path(p: Path) -> str:
     return s
 
 
-PREFLIGHT = ('echo "[harness] /work entries: $(ls -A /work | wc -l)"; '
+PREFLIGHT = ("git config --global --add safe.directory '*' 2>/dev/null; "
+             'echo "[harness] /work entries: $(ls -A /work | wc -l)"; '
              'ls /work | head -20 | sed "s/^/[harness]   /"; ')
 
 
 def docker_cmd(workdir: Path, jdk: int, command: str) -> list[str]:
-    for d in (CACHE / "m2", CACHE / "gradle"):
+    for d in (CACHE / "m2", CACHE / "gradle", REPOS):
         d.mkdir(parents=True, exist_ok=True)
+    repos = host_path(REPOS)
     return [
         "docker", "run", "--rm",
         "-v", f"{host_path(workdir)}:/work",
+        # worktree .git files point at <repos>/<project>/.git/worktrees/...: same path inside
+        "-v", f"{repos}:{repos}",
         "-v", f"{host_path(CACHE / 'm2')}:/root/.m2",
         "-v", f"{host_path(CACHE / 'gradle')}:/root/.gradle",
         "-w", "/work",

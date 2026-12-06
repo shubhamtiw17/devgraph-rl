@@ -54,6 +54,9 @@ def test_docker_cmd_image_and_mounts(tmp_path, monkeypatch):
     assert cmd[-3:-1] == ["bash", "-lc"] and cmd[-1].endswith("mvn package")
     assert cmd[-1].startswith(hb.PREFLIGHT)
     assert any(c.endswith(":/root/.m2") for c in cmd)
+    repos = hb.host_path(hb.REPOS)
+    assert f"{repos}:{repos}" in cmd                     # git worktrees resolve in-container
+    assert "safe.directory" in cmd[-1]
     assert hb.docker_cmd(tmp_path, 99, "x")[cmd.index("maven:3.9-eclipse-temurin-8")] == hb.IMAGES[17]
 
 
