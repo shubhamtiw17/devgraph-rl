@@ -45,6 +45,9 @@ def test_worktree_checks_out_parent(repo, tmp_path):
     assert (wt / "f.txt").read_text() == "v1"
     wt = hb.make_worktree(r, head, tmp_path / "wt")       # re-create over existing
     assert (wt / "f.txt").read_text() == "v2"
+    assert (wt / ".git").read_text() == f"gitdir: /repos/{r.name}/.git/worktrees/wt\n"
+    hb.remove_worktree(r, wt)
+    assert not wt.exists()
 
 
 def test_docker_cmd_image_and_mounts(tmp_path, monkeypatch):
@@ -54,8 +57,7 @@ def test_docker_cmd_image_and_mounts(tmp_path, monkeypatch):
     assert cmd[-3:-1] == ["bash", "-lc"] and cmd[-1].endswith("mvn package")
     assert cmd[-1].startswith(hb.PREFLIGHT)
     assert any(c.endswith(":/root/.m2") for c in cmd)
-    repos = hb.host_path(hb.REPOS)
-    assert f"{repos}:{repos}" in cmd                     # git worktrees resolve in-container
+    assert f"{hb.host_path(hb.REPOS)}:/repos" in cmd     # git worktrees resolve in-container
     assert "safe.directory" in cmd[-1]
     assert hb.docker_cmd(tmp_path, 99, "x")[cmd.index("maven:3.9-eclipse-temurin-8")] == hb.IMAGES[17]
 

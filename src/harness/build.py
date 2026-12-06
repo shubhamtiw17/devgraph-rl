@@ -30,6 +30,7 @@ RESULTS = DATA / "harness_results.jsonl"
 IMAGES = {8: "maven:3.9-eclipse-temurin-8", 11: "maven:3.9-eclipse-temurin-11",
           17: "maven:3.9-eclipse-temurin-17", 21: "maven:3.9-eclipse-temurin-21"}
 DEFAULT_JDK = 17
+CONTAINER_REPOS = "/repos"
 TIMEOUT_S = 60 * 60
 
 
@@ -75,13 +76,20 @@ def commit_for(inst: Instance, state: str, repo: Path) -> str:
 def make_worktree(repo: Path, commit: str, dest: Path) -> Path:
     # host_path(): git writes these paths into .git pointer files, which must match the
     # case-sensitive mount inside the container.
-    if dest.exists():
-        run(["git", "worktree", "remove", "--force", host_path(dest)], cwd=host_path(repo), check=False)
-        shutil.rmtree(dest, ignore_errors=True)
+    remove_worktree(repo, dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
-    run(["git", "worktree", "prune"], cwd=host_path(repo), check=False)
     run(["git", "worktree", "add", "--detach", host_path(dest), commit], cwd=host_path(repo))
+    # Point the worktree at the container-side copy of the repo (mounted at /repos),
+    # independent of how the host spells its home directory.
+    gitfile = dest / ".git"
+    name = gitfile.read_text().strip().rsplit("/.git/worktrees/", 1)[1]
+    gitfile.write_text(f"gitdir: {CONTAINER_REPOS}/{repo.name}/.git/worktrees/{name}\n")
     return dest
+
+
+def remove_worktree(repo: Path, dest: Path) -> None:
+    shutil.rmtree(dest, ignore_errors=True)
+    run(["git", "worktree", "prune"], cwd=host_path(repo), check=False)
 
 
 def host_path(p: Path) -> str:
@@ -105,12 +113,11 @@ PREFLIGHT = ("git config --global --add safe.directory '*' 2>/dev/null; "
 def docker_cmd(workdir: Path, jdk: int, command: str) -> list[str]:
     for d in (CACHE / "m2", CACHE / "gradle", REPOS):
         d.mkdir(parents=True, exist_ok=True)
-    repos = host_path(REPOS)
     return [
         "docker", "run", "--rm",
         "-v", f"{host_path(workdir)}:/work",
-        # worktree .git files point at <repos>/<project>/.git/worktrees/...: same path inside
-        "-v", f"{repos}:{repos}",
+        # worktree .git files point at /repos/<project>/.git/worktrees/<name>
+        "-v", f"{host_path(REPOS)}:{CONTAINER_REPOS}",
         "-v", f"{host_path(CACHE / 'm2')}:/root/.m2",
         "-v", f"{host_path(CACHE / 'gradle')}:/root/.gradle",
         "-w", "/work",
@@ -199,7 +206,7 @@ def build(inst: Instance, state: str = "after", keep: bool = False) -> BuildResu
         code, out = 124, f"TIMEOUT after {TIMEOUT_S}s\n{e.stdout or ''}{e.stderr or ''}"
     log.write_text(f"$ {command}\n# dataset: {inst.compileCommand}\n# fixes: {fixes}\n\n{out}")
     if not keep:
-        run(["git", "worktree", "remove", "--force", str(wt.resolve())], cwd=repo, check=False)
+        remove_worktree(repo, wt)
     res = BuildResult(inst.uniqueId, inst.projectName, state, commit, jdk,
                       code == 0, code, round(time.time() - t0, 1), str(log), fixes)
     with RESULTS.open("a") as f:
