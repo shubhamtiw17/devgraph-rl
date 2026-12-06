@@ -5,8 +5,9 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 
+# Gradle writes to <buildDir>/test-results; some projects (hibernate-orm) set buildDir=target.
 REPORT_GLOBS = ("**/surefire-reports/TEST-*.xml", "**/failsafe-reports/TEST-*.xml",
-                "**/build/test-results/**/TEST-*.xml")
+                "**/test-results/**/TEST-*.xml")
 
 
 @dataclass
