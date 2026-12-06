@@ -69,3 +69,25 @@ def test_host_path_fixes_home_case(monkeypatch, tmp_path):
     assert hb.host_path(Path("/Users/Shubham/Documents/x")) == "/Users/shubham/Documents/x"
     assert hb.host_path(Path("/Users/shubham/a")) == "/Users/shubham/a"
     assert hb.host_path(Path("/opt/data")) == "/opt/data"
+
+
+def test_effective_command_fixes():
+    c, f = hb.effective_command(_inst(cmd="mvn package -Dtest='!A,!B"))
+    assert c.count("'") == 2 and "failIfNoSpecifiedTests=false" in c and " -B" in c
+    assert "closed unbalanced quote" in f
+    c, f = hb.effective_command(_inst(cmd="./gradlew clean build"))
+    assert c == "./gradlew clean build --no-build-cache" and len(f) == 1
+    c, f = hb.effective_command(_inst(cmd="mvn -B package"))
+    assert c == "mvn -B package" and f == []
+
+
+def test_error_excerpt_skips_passing_summaries(tmp_path):
+    from src.harness.report import error_excerpt
+    log = tmp_path / "x.log"
+    log.write_text("[INFO] Tests run: 4, Failures: 0, Errors: 0\n"
+                   "[ERROR] Tests run: 3, Failures: 1, Errors: 0 <<< FAILURE!\n"
+                   "[ERROR] Re-run Maven using the -X switch\n"
+                   "[ERROR] Failed to execute goal compile\n")
+    out = error_excerpt(str(log))
+    assert out == ["[ERROR] Tests run: 3, Failures: 1, Errors: 0 <<< FAILURE!",
+                   "[ERROR] Failed to execute goal compile"]

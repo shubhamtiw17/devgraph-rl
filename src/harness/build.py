@@ -44,6 +44,7 @@ class BuildResult:
     exit_code: int
     seconds: float
     log: str
+    fixes: list[str] | None = None
 
 
 def run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> subprocess.CompletedProcess:
@@ -111,6 +112,33 @@ def docker_cmd(workdir: Path, jdk: int, command: str) -> list[str]:
     ]
 
 
+# Per-project extra arguments, appended after the generic fixes. Fill only from logs.
+PROJECT_EXTRA: dict[str, str] = {}
+
+
+def effective_command(inst: Instance) -> tuple[str, list[str]]:
+    """Dataset command plus documented, minimal fixes. Returns (command, fixes applied)."""
+    cmd, fixes = inst.compileCommand.strip(), []
+    if cmd.count("'") % 2:
+        cmd += "'"
+        fixes.append("closed unbalanced quote")
+    is_mvn = cmd.startswith(("mvn", "./mvnw"))
+    is_gradle = cmd.startswith(("./gradlew", "gradle"))
+    if is_mvn and "-Dtest=" in cmd and "failIfNoSpecifiedTests" not in cmd:
+        cmd += " -Dsurefire.failIfNoSpecifiedTests=false"
+        fixes.append("allow -Dtest patterns that match nothing")
+    if is_mvn and " -B" not in cmd:
+        cmd += " -B"
+        fixes.append("maven batch mode")
+    if is_gradle and "--no-build-cache" not in cmd:
+        cmd += " --no-build-cache"
+        fixes.append("disable remote gradle build cache")
+    if extra := PROJECT_EXTRA.get(inst.projectName):
+        cmd += " " + extra
+        fixes.append(f"project extra: {extra}")
+    return cmd, fixes
+
+
 def build(inst: Instance, state: str = "after", keep: bool = False) -> BuildResult:
     repo = ensure_repo(inst)
     commit = commit_for(inst, state, repo)
@@ -121,16 +149,18 @@ def build(inst: Instance, state: str = "after", keep: bool = False) -> BuildResu
     log = LOGS / f"{tag}.log"
     t0 = time.time()
     try:
-        p = subprocess.run(docker_cmd(wt, jdk, inst.compileCommand), text=True,
+        command, fixes = effective_command(inst)
+        p = subprocess.run(docker_cmd(wt, jdk, command), text=True,
                            capture_output=True, timeout=TIMEOUT_S)
         code, out = p.returncode, p.stdout + p.stderr
     except subprocess.TimeoutExpired as e:
+        command, fixes = effective_command(inst)
         code, out = 124, f"TIMEOUT after {TIMEOUT_S}s\n{e.stdout or ''}{e.stderr or ''}"
-    log.write_text(f"$ {inst.compileCommand}\n\n{out}")
+    log.write_text(f"$ {command}\n# dataset: {inst.compileCommand}\n# fixes: {fixes}\n\n{out}")
     if not keep:
         run(["git", "worktree", "remove", "--force", str(wt.resolve())], cwd=repo, check=False)
     res = BuildResult(inst.uniqueId, inst.projectName, state, commit, jdk,
-                      code == 0, code, round(time.time() - t0, 1), str(log))
+                      code == 0, code, round(time.time() - t0, 1), str(log), fixes)
     with RESULTS.open("a") as f:
         f.write(json.dumps(asdict(res)) + "\n")
     return res
@@ -151,6 +181,7 @@ def main() -> None:
     g.add_argument("--smoke", action="store_true")
     ap.add_argument("--state", default="after", choices=["before", "after"])
     ap.add_argument("--project", help="with --smoke: only this project")
+    ap.add_argument("--failed", action="store_true", help="with --smoke: only projects whose last build failed")
     ap.add_argument("--keep", action="store_true", help="keep the worktree for inspection")
     a = ap.parse_args()
 
@@ -163,6 +194,12 @@ def main() -> None:
         todo = smoke_set(items)
         if a.project:
             todo = [i for i in todo if i.projectName == a.project]
+        if a.failed and RESULTS.exists():
+            last = {}
+            for line in RESULTS.open():
+                r = json.loads(line)
+                last[r["project"]] = r["ok"]
+            todo = [i for i in todo if last.get(i.projectName) is False]
     for inst in todo:
         print(f"-> {inst.projectName:28s} JDK {inst.compileJDK}  {inst.uniqueId[:20]}...", flush=True)
         r = build(inst, a.state, a.keep)
