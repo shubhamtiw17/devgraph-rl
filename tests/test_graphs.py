@@ -1,6 +1,11 @@
 import pytest
 import networkx as nx
 
+import pytest
+
+# Legacy graph builders need tree_sitter_languages; migrated in week 2 (Code-KG).
+pytest.importorskip("tree_sitter_languages")
+
 from src.graphs.ast_graph import (
     ASTGraph,
     _module_to_rel,

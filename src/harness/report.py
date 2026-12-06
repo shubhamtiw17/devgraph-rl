@@ -9,6 +9,7 @@ import argparse
 import json
 import re
 
+from src.data.swe_refactor import EXCLUDED_PROJECTS
 from src.harness.build import RESULTS
 
 # Lines that carry the cause of a failure (not "Failures: 0" summary lines).
@@ -21,7 +22,7 @@ NOISE_RX = re.compile(r"^> Task |Re-run Maven|-X switch|cwiki\.apache|Help 1|^\[
 
 def latest() -> dict[str, dict]:
     rows = [json.loads(line) for line in RESULTS.open()]
-    return {r["project"]: r for r in rows}
+    return {r["project"]: r for r in rows if r["project"] not in EXCLUDED_PROJECTS}
 
 
 def error_excerpt(log_path: str, n: int = 15) -> list[str]:
