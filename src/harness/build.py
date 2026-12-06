@@ -129,6 +129,7 @@ def docker_cmd(workdir: Path, jdk: int, command: str) -> list[str]:
 # Per-project extra arguments, appended after the generic fixes. Fill only from logs.
 PROJECT_EXTRA: dict[str, str] = {
     "checkstyle": "-Djava.awt.headless=true",   # GUI tests need no display
+    "junit5": "-x spotlessCheck",               # formatter plugin crashes fingerprinting its config
 }
 
 # Tests that cannot pass in a root, headless, history-less container. Applied
