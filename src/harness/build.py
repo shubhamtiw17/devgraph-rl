@@ -80,17 +80,34 @@ def make_worktree(repo: Path, commit: str, dest: Path) -> Path:
     return dest
 
 
+def host_path(p: Path) -> str:
+    """Absolute path with the home prefix in its true case.
+
+    macOS paths are case-insensitive but Docker VMs (Colima, Lima) are not:
+    /Users/Shubham/... is an empty, auto-created dir if the real home is /Users/shubham.
+    """
+    s = str(p.resolve())
+    home = str(Path.home())
+    if s.lower().startswith(home.lower()) and not s.startswith(home):
+        s = home + s[len(home):]
+    return s
+
+
+PREFLIGHT = ('echo "[harness] /work entries: $(ls -A /work | wc -l)"; '
+             'ls /work | head -20 | sed "s/^/[harness]   /"; ')
+
+
 def docker_cmd(workdir: Path, jdk: int, command: str) -> list[str]:
     for d in (CACHE / "m2", CACHE / "gradle"):
         d.mkdir(parents=True, exist_ok=True)
     return [
         "docker", "run", "--rm",
-        "-v", f"{workdir.resolve()}:/work",
-        "-v", f"{(CACHE / 'm2').resolve()}:/root/.m2",
-        "-v", f"{(CACHE / 'gradle').resolve()}:/root/.gradle",
+        "-v", f"{host_path(workdir)}:/work",
+        "-v", f"{host_path(CACHE / 'm2')}:/root/.m2",
+        "-v", f"{host_path(CACHE / 'gradle')}:/root/.gradle",
         "-w", "/work",
         IMAGES.get(jdk, IMAGES[DEFAULT_JDK]),
-        "bash", "-lc", command,
+        "bash", "-lc", PREFLIGHT + command,
     ]
 
 

@@ -51,7 +51,8 @@ def test_docker_cmd_image_and_mounts(tmp_path, monkeypatch):
     monkeypatch.setattr(hb, "CACHE", tmp_path / "cache")
     cmd = hb.docker_cmd(tmp_path, 8, "mvn package")
     assert "maven:3.9-eclipse-temurin-8" in cmd
-    assert cmd[-3:] == ["bash", "-lc", "mvn package"]
+    assert cmd[-3:-1] == ["bash", "-lc"] and cmd[-1].endswith("mvn package")
+    assert cmd[-1].startswith(hb.PREFLIGHT)
     assert any(c.endswith(":/root/.m2") for c in cmd)
     assert hb.docker_cmd(tmp_path, 99, "x")[cmd.index("maven:3.9-eclipse-temurin-8")] == hb.IMAGES[17]
 
@@ -60,3 +61,11 @@ def test_smoke_set_one_per_project():
     items = [_inst(uid="b", proj="gson"), _inst(uid="a", proj="gson"), _inst(uid="c", proj="pmd")]
     s = hb.smoke_set(items)
     assert [(i.projectName, i.uniqueId) for i in s] == [("gson", "a"), ("pmd", "c")]
+
+
+def test_host_path_fixes_home_case(monkeypatch, tmp_path):
+    monkeypatch.setattr(hb.Path, "home", classmethod(lambda cls: Path("/Users/shubham")))
+    monkeypatch.setattr(hb.Path, "resolve", lambda self: self)
+    assert hb.host_path(Path("/Users/Shubham/Documents/x")) == "/Users/shubham/Documents/x"
+    assert hb.host_path(Path("/Users/shubham/a")) == "/Users/shubham/a"
+    assert hb.host_path(Path("/opt/data")) == "/opt/data"
