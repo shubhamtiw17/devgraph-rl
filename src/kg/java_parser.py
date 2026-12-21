@@ -3,8 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from functools import lru_cache
 
-from tree_sitter_language_pack import get_parser
-
 TYPE_DECLS = {
     "class_declaration", "interface_declaration", "enum_declaration",
     "record_declaration", "annotation_type_declaration",
@@ -16,28 +14,29 @@ TEST_ANNOTATIONS = {"Test", "ParameterizedTest", "RepeatedTest", "TestFactory", 
 
 @dataclass
 class Call:
-    name: str                 # invoked method name, or "<init>" for `new T(...)`
-    receiver: str | None      # text before the dot (`list` in list.add), the type for `new`
-    n_args: int               # -1 = unknown (method reference such as Foo::bar)
+    name: str
+    receiver: str | None
+    n_args: int
     line: int
-    inner: "Call | None" = None   # receiver is itself a call: getFoo().bar() -> inner = getFoo()
+    inner: "Call | None" = None
 
 
 @dataclass
 class Method:
     name: str
-    class_fqn: str            
-    params: list[str]      
+    class_fqn: str
+    params: list[str]
     param_names: list[str]
-    return_type: str | None   
+    return_type: str | None
     modifiers: list[str]
-    annotations: list[str]  
+    annotations: list[str]
     start_line: int
     end_line: int
     is_constructor: bool
     calls: list[Call] = field(default_factory=list)
     locals: dict[str, str] = field(default_factory=dict)
     local_inits: dict[str, Call] = field(default_factory=dict)
+
     @property
     def id(self) -> str:
         return f"{self.class_fqn}#{self.name}"
@@ -57,12 +56,12 @@ class Method:
 class TypeDecl:
     name: str
     fqn: str
-    kind: str                 
+    kind: str 
     start_line: int
     end_line: int
     superclass: str | None
     interfaces: list[str]
-    fields: list[tuple[str, str]]   
+    fields: list[tuple[str, str]]
 
 
 @dataclass
@@ -72,7 +71,7 @@ class JavaFile:
     imports: list[str]
     types: list[TypeDecl]
     methods: list[Method]
-    has_errors: bool          # tree-sitter found syntax errors (parse still best-effort)
+    has_errors: bool 
 
     def method_ids(self) -> set[str]:
         return {m.id for m in self.methods}
@@ -83,6 +82,7 @@ class JavaFile:
 
 @lru_cache(maxsize=1)
 def _parser():
+    from tree_sitter_language_pack import get_parser
     return get_parser("java")
 
 
@@ -125,7 +125,6 @@ def _modifiers(decl, src: bytes) -> tuple[list[str], list[str]]:
 
 
 def _type_list(node, src: bytes) -> list[str]:
-    """Types inside `implements A, B` / `extends A, B` clauses."""
     out = []
     for child in node.named_children:
         if child.type == "type_list":
@@ -171,16 +170,16 @@ def _call_of(n, src: bytes) -> Call | None:
         args = n.child_by_field_name("arguments")
         return Call("<init>", _text(t, src) if t is not None else None,
                     args.named_child_count if args is not None else 0, _line(n))
-    if n.type == "method_reference":                  # Foo::bar, this::bar, x::bar, Foo::new
+    if n.type == "method_reference":
         text = _text(n, src)
         if "::" not in text:
             return None
         recv, name = (s.strip() for s in text.rsplit("::", 1))
-        name = name.split(">")[-1].strip()           
+        name = name.split(">")[-1].strip()
         if name == "new":
             return Call("<init>", recv, -1, _line(n))
         return Call(name, recv, -1, _line(n))
-    if n.type == "explicit_constructor_invocation":   # this(...) / super(...)
+    if n.type == "explicit_constructor_invocation":
         ctor = n.child_by_field_name("constructor")
         args = n.child_by_field_name("arguments")
         return Call("<init>", _text(ctor, src) if ctor is not None else None,
