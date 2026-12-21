@@ -2,7 +2,7 @@
 
 **GRAFT**: Graph-verified Reinforcement learning for Agentic reFacToring
 **Research area:** Multi-Agent Reinforcement Learning & Verifiable Code Synthesis
-**Branch:** `research-v2` · **Last updated:** 2026-12-07
+**Branch:** `research-v2` · **Last updated:** 2026-12-21
 
 This log records what was built, what was found, and every decision that affects the
 experiments, so results can be reproduced and defended in the paper. The research plan
@@ -15,12 +15,16 @@ experiments, so results can be reproduced and defended in the paper. The researc
 
 | Item | Status |
 |---|---|
-| Week 1 — benchmark + build harness | ✅ Done (about one week ahead of plan) |
-| Week 2 — Java Code-KG, impact sets, targeted tests | ⏳ Next |
+| Week 1 — benchmark + build harness | ✅ Done |
+| Week 2 — Java parser, Code-KG, impact sets, targeted test rewards | ✅ Done |
+| Week 3 — verification stack, agents as prompts, baselines B1–B2 | ⏳ Next |
 | Projects building at `before` and `after` | **17 / 17** |
 | Tests run per state | ~63,000 |
 | Known failing tests at the reference | 3 (junit5), identical at both states |
-| Unit tests in this repo | 66 passed, 1 skipped (legacy graph tests) |
+| Refactored method found in the Code-KG | 100% |
+| Test recall on JaCoCo-covered methods | 93.0% |
+| Impact sets: core recall / unambiguous call-site recall | 100% / 100% |
+| Targeted reward: mutant kill rate / speed-up / coverage | 82% / 5.8× median / 22 of 22 tasks |
 
 ---
 
@@ -204,7 +208,109 @@ as in SWE-Refactor.
 
 ---
 
-## 6. Decisions that affect the experiments
+## 6. Week 2 — Code knowledge graph and fast rewards (2026-12-09 → 12-21)
+
+### 6.1 Java parser — `src/kg/java_parser.py` (step 2.1)
+tree-sitter (`tree-sitter-language-pack`) parses each `.java` file into package, imports,
+types (incl. nested, enums, records), methods with parameter types/names, return type,
+annotations, line spans, local-variable types and every call (with chained receivers and
+method references). Method ids use SWE-Refactor's format `pkg.Class#method`.
+
+| Exit check (`python -m src.kg.check_parser`) | Result |
+|---|---|
+| Files parsed | 1,099 in 2.5 s (2.2 ms/file), 48,242 methods, 0 syntax errors |
+| Refactored method / class found in its file | **100% / 100%** of 1,085 scored instances |
+| Not scored | 14 Move And Inline: the instance holds the *caller's* file; the method lives elsewhere (found via the KG) |
+
+The legacy `src/graphs/` (abandoned `tree-sitter-languages`) was removed.
+
+### 6.2 Code-KG — `src/kg/graph.py` (step 2.2)
+One `networkx` graph per repository snapshot, cached in `data/kg/<project>/<commit>.pkl.gz`.
+
+| Nodes | Edges |
+|---|---|
+| `type:<fqn>`, `method:<signature>` (file, lines, is_test) | contains, nests, extends, implements, overrides, calls (`exact` / `name`), tests |
+
+Call resolution: this/super/outer classes, parameters, locals, fields, `var` (from the
+initialiser), chained calls (return types), static imports, method references, implicit
+constructors. Receivers typed **outside the repo** (`Date d; d.getTime()`) are marked
+external and never name-matched (this fixed false test links found in step 2.4).
+Test links follow `overrides` (dynamic dispatch), up to 6 hops, nearest first, with a
+naming-convention fallback (`Foo`→`FooTest`/`FooTests`/`FooIT`/`FooTestCase`, or a name stem
+in the same package).
+
+| Exit check (`python -m src.kg.check_kg --per-project 5`) | Result |
+|---|---|
+| Refactored method is a node (incl. Move And Inline) | **100%** |
+| Mean call resolution (in-repo calls) | 70.0% (measured before the external-receiver fix; to re-measure) |
+| **Test recall on JaCoCo-covered methods** | **93.0%** (40/43) |
+
+Improvement history: resolution 62.6% → 70.0%; test recall 29.4% (any) → 93.0% (covered).
+
+### 6.3 Impact sets — `src/kg/impact.py` (step 2.3)
+From the task description (source/target class, inline target, new name) and the KG, each
+location that must change is predicted with a role: `source`, `caller`, `override`,
+`target-caller`, plus the target file.
+
+| Type | Predicted impact |
+|---|---|
+| Extract Method | source method |
+| Inline / Move And Inline | source + all callers (+ inline target) |
+| Move / Move And Rename | source + callers + overriding methods + target class file |
+| Extract And Move | source + target class file |
+
+Ground truth (`src/kg/check_impact.py`, train split only): `diffLocations` files (core) and
+`git diff before..after` lines that call the method (text match, independent of the KG),
+excluding declarations and comments.
+
+| Exit check | Result |
+|---|---|
+| Core recall | **100%** (51/51) |
+| Call-site recall, unambiguous names (gate) | **100%** (12/12) — small n |
+| Call-site recall, all text matches (lower bound) | 60.5% (26/43); all misses are same-name methods in other classes |
+| Caller precision | 60.4% (29/48) — developers often leave some callers unchanged |
+
+### 6.4 Targeted test rewards — `src/kg/test_select.py`, `src/harness/targeted.py` (step 2.4)
+For a change to method *m*: select the nearest *k*=20 tests (exact links → naming
+convention → name-only links), find each test's module, run only those tests:
+Maven `mvn [-f <reactor>/pom.xml] -pl <modules> -am test -Dtest=A#m1+m2` (style/doc plugins
+skipped), Gradle `./gradlew -p <module> test --tests A.m1` (style tasks disabled by
+`targeted-skips.gradle`). If no test reaches *m*, or the selected tests do not run:
+**compile-only** fallback (`test-compile` / `testClasses`).
+
+Exit check (`python -m src.harness.check_targeted`): break the method (body → `throw`,
+all overloads), run the selected tests on baseline and mutant; killed = a test passes on the
+baseline and fails on the mutant.
+
+| Metric | Result |
+|---|---|
+| Kill rate on covered methods | **82%** (14/17): 12/15 in the full run + 2/2 in the hibernate-orm rerun |
+| Targeted run time | median 16 s, max 52 s (hibernate-orm ~5.5 min) |
+| Speed-up vs. full build | **5.8×** median (hibernate-orm 2.9×) |
+| Reward available | **22/22** tasks: tests 17, compile-only 5 |
+
+### 6.5 Issues found and fixed in week 2
+
+| Symptom | Root cause | Fix |
+|---|---|---|
+| `public` not in modifiers | Grammar exposes keyword tokens differently | Read modifiers from node text |
+| 29% of methods had linked tests | Interface dispatch, deep call chains, naming variants | Follow overrides, 6 hops, convention fallback |
+| Call-site recall looked like 50% | Text match counted declarations and same-name methods | Exclude declarations/comments; gate on unambiguous names |
+| Mutant survived 20 "direct" tests | `date.getTime()` (JDK) name-matched to `StopWatch#getTime` | External receivers never name-matched; exact links first |
+| Mutant survived (overloads) | Only one overload was broken | Break every overload |
+| hibernate-orm targeted run failed | Gradle project names ≠ folder names; `-x` on missing tasks | `./gradlew -p <folder>`; init script disables tasks only if present |
+| guava targeted run failed | Tests in a separate Maven build (`android/pom.xml`) | Detect the reactor that lists the module (`-f`) |
+
+### 6.6 Known limitations (for the paper)
+- Visitor/double dispatch (pmd `accept`/`visit`) is not traced statically.
+- Same-name methods across a hierarchy make text-based impact ground truth ambiguous.
+- 3/17 mutants survive: selected tests reach the method's class but not the changed path.
+- Sample sizes are small (n = 15–85 per check); larger runs are planned before the paper.
+- hibernate-orm targeted runs (~5.5 min) are too slow for RL rollouts → warm worktrees.
+
+---
+
+## 7. Decisions that affect the experiments
 
 | # | Decision | Reason |
 |---|---|---|
@@ -215,10 +321,15 @@ as in SWE-Refactor.
 | D5 | Every command change and test exclusion is logged and applied to all systems | No method gains from harness differences |
 | D6 | Exclude shardingsphere-elasticjob | Unbuildable dependencies; 3 train instances |
 | D7 | **Two-tier verification**: fast targeted checks for training rewards, full build for final evaluation | Full builds take 0.2–16 min, too slow for RL rollouts |
+| D8 | Test selection uses exact call links first; name-only links only as a last resort | Name-only links can point at the wrong method (JDK collisions) |
+| D9 | Training reward tiers: targeted tests where available, otherwise compile-only; tier reported per task | 22/22 tasks get a reward; weaker tier is explicit |
+| D10 | Planner reward weights recall over precision (F2) | A missed location breaks the build; an extra one only costs a look |
+| D11 | Impact call-site recall is gated on unambiguous names; the all-match number is reported as a lower bound | Text ground truth cannot tell same-name methods apart |
+| D12 | All tuning of KG/impact/test selection uses the train split only | Keeps the test split untouched for evaluation |
 
 ---
 
-## 7. Code added
+## 8. Code added
 
 | Path | Purpose | Tests |
 |---|---|---|
@@ -228,22 +339,27 @@ as in SWE-Refactor.
 | `src/harness/build.py` | Docker build harness, command fixes, exclusions | `tests/test_harness.py` |
 | `src/harness/junit_xml.py` | JUnit XML → per-test outcomes | `tests/test_junit_xml.py` |
 | `src/harness/report.py` | Status table and error excerpts | `tests/test_harness.py` |
-| `src/harness/resources/ignore-test-failures.gradle` | Gradle init script (keep going on test failures) | — |
+| `src/harness/resources/ignore-test-failures.gradle` | Gradle init script (keep going on test failures; filters may match nothing) | — |
+| `src/kg/java_parser.py`, `src/kg/check_parser.py` | Java parsing, exit check 2.1 | `tests/test_java_parser.py` |
+| `src/kg/graph.py`, `src/kg/check_kg.py` | Code-KG, exit check 2.2 | `tests/test_kg_graph.py` |
+| `src/kg/impact.py`, `src/kg/git_diff.py`, `src/kg/check_impact.py` | Impact sets, diff ground truth, exit check 2.3 | `tests/test_impact.py`, `tests/test_impact_kg.py` |
+| `src/kg/test_select.py`, `src/harness/targeted.py`, `src/harness/mutate.py`, `src/harness/check_targeted.py` | Test selection, targeted runs, mutation, exit check 2.4 | `tests/test_targeted.py`, `tests/test_targeted_kg.py` |
+| `src/harness/resources/targeted-skips.gradle` | Disables style/doc tasks in targeted Gradle runs | — |
 
 ---
 
-## 8. Next — Week 2
+## 9. Next — Week 3
 
 | Step | Deliverable | Exit check |
 |---|---|---|
-| 2.1 | Move `src/graphs/` to `tree-sitter-language-pack`; parse Java | Legacy graph tests run again |
-| 2.2 | Java Code-KG: classes, methods, calls, overrides, test → method links | Graph built for every train project at `before` |
-| 2.3 | Impact sets for Extract / Move / Inline | Match the developers' real patches on train projects |
-| 2.4 | Targeted-test selector (fast training reward; covers guava) | Selected tests catch broken patches within seconds to a minute |
+| 3.1 | Verification stack (M4): AST check → KG check → targeted tests → full build, one API returning per-check results | Developer patches pass every check on train instances |
+| 3.2 | Warm worktrees + Gradle daemon per project for fast repeated rewards | hibernate-orm reward < 60 s |
+| 3.3 | Planner / Editor / Verifier as prompted agents (no training), patch format | Agents produce applicable patches |
+| 3.4 | Baselines B1 (single agent) and B2 (prompt-only multi-agent) on train | First baseline numbers |
 
 ---
 
-## 9. Reproduce
+## 10. Reproduce
 
 ```bash
 uv venv --python 3.12 && source .venv/bin/activate
@@ -254,4 +370,8 @@ colima start --cpu 4 --memory 8 --disk 100
 python -m src.harness.build --smoke --state after
 python -m src.harness.build --smoke --state before
 python -m src.harness.report --errors
+python -m src.kg.check_parser
+python -m src.kg.check_kg --per-project 5
+python -m src.kg.check_impact
+python -m src.harness.check_targeted
 ```
