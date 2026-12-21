@@ -1,0 +1,10 @@
+// Mounted by the harness for targeted runs only: switch off style/doc tasks *if they
+// exist* (an -x flag for a task a project lacks makes Gradle fail).
+allprojects {
+    tasks.configureEach {
+        if (name.startsWith("checkstyle") || name.startsWith("spotless") || name == "javadoc"
+                || name.startsWith("forbiddenApis") || name.startsWith("japicmp")) {
+            enabled = false
+        }
+    }
+}

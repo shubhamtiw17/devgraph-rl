@@ -1,4 +1,8 @@
 // Mounted by the harness: run every test and record failures instead of stopping.
+// failOnNoMatchingTests=false lets one --tests filter span several modules.
 allprojects {
-    tasks.withType(Test).configureEach { ignoreFailures = true }
+    tasks.withType(Test).configureEach {
+        ignoreFailures = true
+        filter.failOnNoMatchingTests = false
+    }
 }

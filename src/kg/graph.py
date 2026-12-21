@@ -12,7 +12,6 @@ import networkx as nx
 
 from src.kg.java_parser import JavaFile, Method, TypeDecl, parse_java
 
-# Folders that hold build output or deliberately unusual Java inputs (checkstyle/pmd test data).
 SKIP_DIR_PARTS = {".git", "target", "build", "out", "node_modules", ".gradle", ".idea"}
 SKIP_PATH_MARKERS = ("src/test/resources", "src/it/resources", "/resources/")
 
@@ -30,7 +29,6 @@ def java_files(root: Path) -> list[Path]:
     for p in root.rglob("*.java"):
         parts = p.relative_to(root).parts[:-1]
         rel = p.relative_to(root).as_posix()
-
         outside_src = parts[: parts.index("src")] if "src" in parts else parts
         if SKIP_DIR_PARTS & set(outside_src) or ".git" in parts:
             continue
@@ -44,7 +42,7 @@ def java_files(root: Path) -> list[Path]:
 class _Ctx:
     td: TypeDecl
     file: JavaFile
-    outer: list[str] = field(default_factory=list)
+    outer: list[str] = field(default_factory=list)   # enclosing type fqns, innermost first
 
 
 @dataclass
@@ -57,12 +55,14 @@ class KGStats:
     calls_total: int = 0
     calls_exact: int = 0
     calls_name: int = 0
-    calls_repo_named: int = 0 
+    calls_repo_named: int = 0     # calls whose name exists among repo methods
+    calls_external: int = 0       # receiver typed outside the repo (JDK, libraries)
     seconds: float = 0.0
 
     @property
     def repo_resolution(self) -> float:
-        return (self.calls_exact + self.calls_name) / self.calls_repo_named if self.calls_repo_named else 1.0
+        denom = self.calls_repo_named - self.calls_external
+        return (self.calls_exact + self.calls_name) / denom if denom > 0 else 1.0
 
 
 class CodeKG:
@@ -70,13 +70,13 @@ class CodeKG:
         self.root = root
         self.g = nx.MultiDiGraph()
         self.stats = KGStats()
-        self.types: dict[str, _Ctx] = {}
+        self.types: dict[str, _Ctx] = {}                       # fqn -> ctx
         self.by_simple: dict[str, list[str]] = defaultdict(list)
-        self.methods: dict[str, Method] = {}
-        self.methods_in: dict[str, list[str]] = defaultdict(list)
-        self.by_method_id: dict[str, list[str]] = defaultdict(list)
+        self.methods: dict[str, Method] = {}                   # node id -> Method
+        self.methods_in: dict[str, list[str]] = defaultdict(list)   # type fqn -> method node ids
+        self.by_method_id: dict[str, list[str]] = defaultdict(list) # pkg.C#m -> node ids
         self.names: set[str] = set()
-        self.file_of: dict[str, str] = {}
+        self.file_of: dict[str, str] = {}                      # node id -> relative path
 
     def find_methods(self, method_id: str) -> list[str]:
         return list(self.by_method_id.get(method_id, []))
@@ -101,7 +101,7 @@ class CodeKG:
                     stack.append(v)
         return out
 
-    def tests_with_distance(self, n: str, depth: int = 6) -> list[tuple[str, int]]:
+    def tests_with_distance(self, n: str, depth: int = 6, allow_name: bool = False) -> list[tuple[str, int]]:
         found: dict[str, int] = {}
         start = {n, *self.overridden(n)}
         frontier, seen = set(start), set(start)
@@ -110,6 +110,8 @@ class CodeKG:
             for mnode in frontier:
                 for u, _, d in self.g.in_edges(mnode, data=True):
                     if d["rel"] not in ("calls", "tests") or u in seen:
+                        continue
+                    if d.get("conf") == "name" and not allow_name:
                         continue
                     seen.add(u)
                     if self.g.nodes[u].get("is_test"):
@@ -123,15 +125,15 @@ class CodeKG:
                 break
         return sorted(found.items(), key=lambda x: (x[1], x[0]))
 
-    def tests_for(self, n: str, depth: int = 6) -> list[str]:
-        return [t for t, _ in self.tests_with_distance(n, depth)]
+    def tests_for(self, n: str, depth: int = 6, allow_name: bool = False) -> list[str]:
+        return [t for t, _ in self.tests_with_distance(n, depth, allow_name)]
 
     TEST_SUFFIXES = ("TestCase", "Tests", "Test", "IT")
 
     def tests_by_convention(self, n: str) -> list[str]:
         fqn = self.g.nodes[n]["class_fqn"]
         top = fqn
-        while top.rsplit(".", 1)[0] in self.types:
+        while top.rsplit(".", 1)[0] in self.types:             # strip nested classes
             top = top.rsplit(".", 1)[0]
         pkg, simple = (top.rsplit(".", 1) if "." in top else ("", top))
         exact = {f"{simple}Test", f"{simple}Tests", f"Test{simple}", f"{simple}IT", f"{simple}TestCase"}
@@ -157,7 +159,10 @@ class CodeKG:
         if t:
             return t, "graph"
         t = self.tests_by_convention(n)
-        return (t, "convention") if t else ([], "none")
+        if t:
+            return t, "convention"
+        t = self.tests_for(n, allow_name=True)
+        return (t, "graph-name") if t else ([], "none")
 
     def save(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -173,30 +178,30 @@ class CodeKG:
         t = _bare_type(name)
         if not t:
             return None
-        if t in self.types:
+        if t in self.types:      
             return t
-        head, _, rest = t.partition(".")
-        for scope in [ctx.td.fqn, *ctx.outer]:   
+        head, _, rest = t.partition(".")    
+        for scope in [ctx.td.fqn, *ctx.outer]: 
             cand = f"{scope}.{t}"
             if cand in self.types:
                 return cand
         pkg, imports = ctx.file.package, ctx.file.imports
-        for imp in imports:                                    
+        for imp in imports:                                   
             if imp.startswith("static "):
                 continue
             if imp.endswith(f".{head}") and not imp.endswith(".*"):
                 cand = imp if not rest else f"{imp}.{rest}"
                 if cand in self.types:
                     return cand
-        cand = f"{pkg}.{t}" if pkg else t             
+        cand = f"{pkg}.{t}" if pkg else t                     
         if cand in self.types:
             return cand
-        for imp in imports:                                   
+        for imp in imports:                                
             if imp.endswith(".*") and not imp.startswith("static "):
                 cand = f"{imp[:-2]}.{t}"
                 if cand in self.types:
                     return cand
-        hits = self.by_simple.get(t.split(".")[-1], [])      
+        hits = self.by_simple.get(t.split(".")[-1], [])  
         return hits[0] if len(hits) == 1 else None
 
     def supertypes(self, fqn: str) -> list[str]:
@@ -214,14 +219,14 @@ class CodeKG:
 
     @staticmethod
     def _arity_ok(m: Method, n_args: int) -> bool:
-        if n_args < 0:                                
+        if n_args < 0:                              
             return True
         if m.params and m.params[-1].endswith("..."):
             return n_args >= len(m.params) - 1
         return n_args == len(m.params)
 
     def _lookup(self, type_fqns: list[str], name: str, n_args: int, ctor: bool = False) -> list[str]:
-        for t in type_fqns:     
+        for t in type_fqns:                                    # nearest type with a match wins
             hits = [mid for mid in self.methods_in.get(t, [])
                     if self.methods[mid].name == name and self.methods[mid].is_constructor == ctor
                     and self._arity_ok(self.methods[mid], n_args)]
@@ -233,7 +238,7 @@ class CodeKG:
         if var in m.param_names:
             return m.params[m.param_names.index(var)], ctx
         if var in m.locals:
-            if m.locals[var] == "var" and var in m.local_inits:  
+            if m.locals[var] == "var" and var in m.local_inits:
                 return self._return_type(m, m.local_inits[var], ctx, depth)
             return m.locals[var], ctx
         for t in [ctx.td.fqn, *self.supertypes(ctx.td.fqn), *ctx.outer]:
@@ -248,7 +253,7 @@ class CodeKG:
         if depth > 3:
             return None, ctx
         if call.name == "<init>" and call.receiver not in (None, "this", "super"):
-            t = self.resolve_type(call.receiver, ctx)  
+            t = self.resolve_type(call.receiver, ctx)
             return (t, self.types[t]) if t else (None, ctx)
         targets, _ = self._resolve_call(m, call, ctx, depth + 1)
         if not targets:
@@ -302,7 +307,7 @@ class CodeKG:
             return hits, "exact"
         if recv == "super":
             return self._lookup(self.supertypes(fqn), call.name, call.n_args), "exact"
-        if call.inner is not None:                              # getFoo().bar()
+        if call.inner is not None:                     
             rt, rctx = self._return_type(m, call.inner, ctx, depth)
             t = self.resolve_type(rt, rctx) if rt else None
             if t:
@@ -311,13 +316,17 @@ class CodeKG:
         var = recv.removeprefix("this.")
         if re.fullmatch(r"[A-Za-z_$][\w$]*", var):
             vt, vctx = self._var_type(var, m, ctx, depth)
-            t = self.resolve_type(vt, vctx) if vt else self.resolve_type(var, ctx)   # var, else static Type.m()
+            t = self.resolve_type(vt, vctx) if vt else self.resolve_type(var, ctx)
             if t:
                 return self._lookup([t, *self.supertypes(t)], call.name, call.n_args), "exact"
-        elif re.fullmatch(r"[\w$.]+", recv):                   # a.b.C.m() or Outer.Inner.m()
+            if (vt and vt != "var") or var[:1].isupper():
+                return [], "external"  
+        elif re.fullmatch(r"[\w$.]+", recv):                  
             t = self.resolve_type(recv, ctx)
             if t:
                 return self._lookup([t, *self.supertypes(t)], call.name, call.n_args), "exact"
+            if recv.split(".")[-1][:1].isupper():
+                return [], "external"
         return [], None
 
     def build(self) -> "CodeKG":
@@ -327,14 +336,13 @@ class CodeKG:
             rel = p.relative_to(self.root).as_posix()
             try:
                 jf = parse_java(p.read_text(encoding="utf-8", errors="replace"), rel)
-            except Exception:                             
+            except Exception:
                 self.stats.parse_errors += 1
                 continue
             self.stats.parse_errors += jf.has_errors
             files.append((rel, jf))
         self.stats.files = len(files)
 
-        # pass 1: types and methods
         for rel, jf in files:
             fqns = {t.fqn for t in jf.types}
             for td in jf.types:
@@ -343,7 +351,7 @@ class CodeKG:
                     cur = cur.rsplit(".", 1)[0]
                     if cur in fqns:
                         outer.append(cur)
-                if td.fqn in self.types:                      
+                if td.fqn in self.types:
                     continue
                 self.types[td.fqn] = _Ctx(td, jf, outer)
                 self.by_simple[td.name].append(td.fqn)
@@ -371,7 +379,6 @@ class CodeKG:
         self.stats.methods = len(self.methods)
         self.stats.tests = sum(m.is_test for m in self.methods.values())
 
-        # pass 2: inheritance
         for fqn, ctx in self.types.items():
             for rel, names in (("extends", [ctx.td.superclass] if ctx.td.superclass else []),
                                ("implements", ctx.td.interfaces)):
@@ -380,7 +387,6 @@ class CodeKG:
                     if s and s != fqn:
                         self.g.add_edge(f"type:{fqn}", f"type:{s}", rel=rel)
 
-        # pass 3: overrides
         for fqn in self.types:
             sups = self.supertypes(fqn)
             if not sups:
@@ -396,7 +402,6 @@ class CodeKG:
                         self.g.add_edge(mid, hit[0], rel="overrides")
                         break
 
-        # pass 4: calls (+ tests)
         unique_by_name: dict[str, list[str]] = defaultdict(list)
         for mid, m in self.methods.items():
             if not m.is_constructor:
@@ -409,6 +414,10 @@ class CodeKG:
                 if in_repo_name:
                     self.stats.calls_repo_named += 1
                 targets, conf = self._resolve_call(m, call, ctx)
+                if conf == "external":
+                    if in_repo_name:
+                        self.stats.calls_external += 1
+                    continue
                 if not targets and call.name != "<init>" and call.name in unique_by_name:
                     cands = [c for c in unique_by_name[call.name] if self._arity_ok(self.methods[c], call.n_args)]
                     if len(cands) == 1:
@@ -422,7 +431,7 @@ class CodeKG:
                 for t in targets:
                     self.g.add_edge(mid, t, rel="calls", conf=conf, line=call.line)
                     if m.is_test and not self.methods[t].is_test:
-                        self.g.add_edge(mid, t, rel="tests")
+                        self.g.add_edge(mid, t, rel="tests", conf=conf)
         self.stats.seconds = round(time.time() - t0, 2)
         return self
 
