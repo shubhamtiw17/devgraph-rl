@@ -67,16 +67,43 @@ def _type_file(kg: CodeKG, fqn: str | None) -> str | None:
     return kg.g.nodes[node]["file"] if node in kg.g else None
 
 
+def _simple_type(t: str) -> str:
+    t = re.sub(r"<.*>", "", t).replace("...", "[]").strip()
+    return t.rsplit(".", 1)[-1]
+
+
+def _narrow_overloads(kg: CodeKG, nodes: list[str], description: str) -> list[str]:
+    if len(nodes) < 2:
+        return nodes
+    m = re.search(r"\w+\(([^)]*)\)", " ".join(description.split()))
+    if not m:
+        return nodes
+    want = [_simple_type(p.split()[-1]) for p in m.group(1).split(",") if p.strip()]
+    hit = [n for n in nodes if [_simple_type(x) for x in kg.methods[n].params] == want]
+    return hit or nodes
+
+
+def _can_call(kg: CodeKG, caller: str, callee: str) -> bool:
+    mods = set(kg.methods[callee].modifiers)
+    fc, fs = kg.g.nodes[caller].get("file", ""), kg.g.nodes[callee].get("file", "")
+    if "private" in mods:
+        return fc == fs
+    if not mods & {"public", "protected"}:
+        return fc.rsplit("/", 1)[0] == fs.rsplit("/", 1)[0]
+    return True
+
+
 def predict_impact(kg: CodeKG, inst) -> ImpactSet:
     tgt = parse_description(inst.type, inst.description)
-    sources = kg.find_methods(inst.methodNameBefore)
+    sources = _narrow_overloads(kg, kg.find_methods(inst.methodNameBefore), inst.description)
     imp = ImpactSet(inst.type, sources, tgt, target_exists=_type_file(kg, tgt.target_class) is not None)
     for s in sources:
         imp.add(kg, s, "source")
         if inst.type in NEEDS_CALLERS:
             for c in kg.callers(s):
-                imp.add(kg, c, "caller")
-            for o in kg.overridden(s):
+                if _can_call(kg, c, s):
+                    imp.add(kg, c, "caller")
+            for o in kg.overridden(s):                   
                 for c in kg.callers(o):
                     imp.add(kg, c, "caller")
         if inst.type in NEEDS_OVERRIDES:

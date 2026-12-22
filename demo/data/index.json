@@ -1,0 +1,302 @@
+[
+ {
+  "id": "50b21cf68b400a29369de58b9286d29e368212a7_16_18_46_49_18_20",
+  "file": "50b21cf68b400a29369de58b9286d29e3682.json",
+  "project": "mockito",
+  "type": "Extract And Move Method",
+  "description": "Extract And Move Method\tpublic create(inline boolean) : Location extracted from public create(inline boolean) : Location in class org.mockito.internal.debugging.LocationFactory & moved to class org.mockito.internal.debugging.LocationFactory.DefaultLocationFactory",
+  "source_file": "src/main/java/org/mockito/internal/debugging/LocationFactory.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "515688992bec0973288f3deb9b4538dd780c8760_103_165_98_100_103_165",
+  "file": "515688992bec0973288f3deb9b4538dd780c.json",
+  "project": "zxing",
+  "type": "Extract And Move Method",
+  "description": "Extract And Move Method\tpublic getCharset() : Charset extracted from package decode(codewords int[], ecLevel String) : DecoderResult in class com.google.zxing.pdf417.decoder.DecodedBitStreamParser & moved to class com.google.zxing.common.CharacterSetECI",
+  "source_file": "core/src/main/java/com/google/zxing/pdf417/decoder/DecodedBitStreamParser.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "b007d6db4ab71c5fc94623cac6eb8a90e227ff3a_607_637_28_30_608_637",
+  "file": "b007d6db4ab71c5fc94623cac6eb8a90e227.json",
+  "project": "guava",
+  "type": "Extract And Move Method",
+  "description": "Extract And Move Method\tpackage isAndroid() : boolean extracted from public testCheckedMultiply() : void in class com.google.common.math.LongMathTest & moved to class com.google.common.math.TestPlatform",
+  "source_file": "android/guava-tests/test/com/google/common/math/LongMathTest.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "479532b83db2d7b228e4128f2db02233f91e6e91_7804_7836_1414_1448_7804_7830",
+  "file": "479532b83db2d7b228e4128f2db02233f91e.json",
+  "project": "commons-lang",
+  "type": "Extract And Move Method",
+  "description": "Extract And Move Method\tpublic startsWithAny(sequence CharSequence, searchStrings CharSequence...) : boolean extracted from public startsWithAny(sequence CharSequence, searchStrings CharSequence...) : boolean in class org.apache.commons.lang3.StringUtils & moved to class org.apache.commons.lang3.Strings",
+  "source_file": "src/main/java/org/apache/commons/lang3/StringUtils.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "034b17a06497b52eb066eaf1ece5f086305ec840_72_76_133_135_73_77",
+  "file": "034b17a06497b52eb066eaf1ece5f086305e.json",
+  "project": "javaparser",
+  "type": "Extract And Move Method",
+  "description": "Extract And Move Method\tpublic assertNoProblems(result ParseResult<?>) : void extracted from public leftHandAssignmentCanBeInBraces() : void in class com.github.javaparser.ast.validator.BaseJavaValidatorTest & moved to class com.github.javaparser.utils.TestUtils",
+  "source_file": "javaparser-testing/src/test/java/com/github/javaparser/ast/validator/BaseJavaValidatorTest.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "f42ae2c79ca7268535f4fa907d36572b953a88a6_33_41_58_60_31_34",
+  "file": "f42ae2c79ca7268535f4fa907d36572b953a.json",
+  "project": "shiro",
+  "type": "Extract Method",
+  "description": "Extract Method\tprivate assertPatternMatch(pattern String, path String) : void extracted from public testSimplePattern() : void in class org.apache.shiro.util.RegExPatternMatcherTest",
+  "source_file": "core/src/test/java/org/apache/shiro/util/RegExPatternMatcherTest.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "064fe9028993a11ccf0ae12b5975b96baffcf305_177_181_223_225_215_217",
+  "file": "064fe9028993a11ccf0ae12b5975b96baffc.json",
+  "project": "mockito",
+  "type": "Extract Method",
+  "description": "Extract Method\tprivate reportMatcher(matcher HamcrestArgumentMatcher<T>) : void extracted from private reportMatcher(matcher Matcher<T>) : void in class org.mockito.hamcrest.MockitoHamcrest",
+  "source_file": "src/main/java/org/mockito/hamcrest/MockitoHamcrest.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "62a888101db1cc34c4bd280abea18964ec0685b1_189_195_197_203_192_195",
+  "file": "62a888101db1cc34c4bd280abea18964ec06.json",
+  "project": "guava",
+  "type": "Extract Method",
+  "description": "Extract Method\tprivate isLongTimeUnitBased(method Method) : boolean extracted from private isTimed(method Method) : boolean in class com.google.common.util.concurrent.GeneratedMonitorTest",
+  "source_file": "guava-tests/test/com/google/common/util/concurrent/GeneratedMonitorTest.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "477af0959fb62dc56ab106a279e1876e48b57e94_138_163_160_185_137_141",
+  "file": "477af0959fb62dc56ab106a279e1876e48b5.json",
+  "project": "hertzbeat",
+  "type": "Extract Method",
+  "description": "Extract Method\tpublic genericPollDataFunction(dataQueue LinkedBlockingQueue<T>, dataConsumer KafkaConsumer<Long,T>, lock ReentrantLock) : T extracted from public pollAlertsData() : Alert in class org.apache.hertzbeat.common.queue.impl.KafkaCommonDataQueue",
+  "source_file": "common/src/main/java/org/apache/hertzbeat/common/queue/impl/KafkaCommonDataQueue.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "276ee537e15ffb23becc55d423fef9b5ea831cae_646_665_660_664_646_652",
+  "file": "276ee537e15ffb23becc55d423fef9b5ea83.json",
+  "project": "jadx",
+  "type": "Extract Method",
+  "description": "Extract Method\tprivate computeUnreachableFromBlock(toRemove Set<BlockNode>, block BlockNode, mth MethodNode) : void extracted from private removeUnreachableBlocks(mth MethodNode) : void in class jadx.core.dex.visitors.blocks.BlockProcessor",
+  "source_file": "jadx-core/src/main/java/jadx/core/dex/visitors/blocks/BlockProcessor.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "bddf9a30941a266476ef88903f634c8d26c0a14f_29_35__29_35_37_39",
+  "file": "bddf9a30941a266476ef88903f634c8d26c0.json",
+  "project": "commons-lang",
+  "type": "Inline Method",
+  "description": "Inline Method\tpackage validateNullToStringStyleRegistry() : void inlined to public after() : void in class org.apache.commons.lang3.AbstractLangTest",
+  "source_file": "src/test/java/org/apache/commons/lang3/AbstractLangTest.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "f8a6106ea20df36dc5c07827948a04b77243c1a6_109_160__112_189_162_181",
+  "file": "f8a6106ea20df36dc5c07827948a04b77243.json",
+  "project": "hibernate-orm",
+  "type": "Inline Method",
+  "description": "Inline Method\tprotected createAssemblers(parent InitializerParent<?>, resultDescriptor EmbeddableResultGraphNode, creationState AssemblerCreationState, embeddableTypeDescriptor EmbeddableMappingType, fetchConverter Function<Fetch,Fetch>) : DomainResultAssembler<?>[] inlined to protected NonAggregatedIdentifierMappingInitializer(resultDescriptor EmbeddableResultGraphNode, parent InitializerParent<?>, creationState AssemblerCreationState, isResultInitializer boolean, fetchConverter Function<Fetch,Fetch>) in class org.hibernate.sql.results.graph.embeddable.internal.NonAggregatedIdentifierMappingInitializer",
+  "source_file": "hibernate-core/src/main/java/org/hibernate/sql/results/graph/embeddable/internal/NonAggregatedIdentifierMappingInitializer.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "97240408d5c48e602a5a277a0af8e98137d32800_43_46__43_45_48_50",
+  "file": "97240408d5c48e602a5a277a0af8e98137d3.json",
+  "project": "javaparser",
+  "type": "Inline Method",
+  "description": "Inline Method\tprivate createDefaultVisitor(configuration PrinterConfiguration) : Function<PrinterConfiguration,VoidVisitor<Void>> inlined to private createDefaultVisitor() : Function<PrinterConfiguration,VoidVisitor<Void>> in class com.github.javaparser.printer.DefaultPrettyPrinter",
+  "source_file": "javaparser-core/src/main/java/com/github/javaparser/printer/DefaultPrettyPrinter.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "67b98ab96e15fba231ca494c7ce3752cce0a9654_57_71__61_75_86_91",
+  "file": "67b98ab96e15fba231ca494c7ce3752cce0a.json",
+  "project": "checkstyle",
+  "type": "Inline Method",
+  "description": "Inline Method\tprivate resetState() : void inlined to public processLines(fileText FileText) : void in class com.puppycrawl.tools.checkstyle.checks.regexp.SinglelineDetector",
+  "source_file": "src/main/java/com/puppycrawl/tools/checkstyle/checks/regexp/SinglelineDetector.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "56ab75bfd175e0fa1bd5311e581475def4989c25_104_106__95_97_108_110",
+  "file": "56ab75bfd175e0fa1bd5311e581475def498.json",
+  "project": "pmd",
+  "type": "Inline Method",
+  "description": "Inline Method\tpackage isMethodName(m MethodCallExpression, methodName String) : boolean inlined to public isMethodName(m ASTMethodCallExpression, methodName String) : boolean in class net.sourceforge.pmd.lang.apex.rule.internal.Helper",
+  "source_file": "pmd-apex/src/main/java/net/sourceforge/pmd/lang/apex/rule/internal/Helper.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "e2c6e148a92e01b3c6037b33440ee7006f742793_373_383__372_388_79_87",
+  "file": "e2c6e148a92e01b3c6037b33440ee7006f74.json",
+  "project": "checkstyle",
+  "type": "Move And Inline Method",
+  "description": "Move And Inline Method\tpublic createFullType(typeAST DetailAST) : FullIdent moved from class com.puppycrawl.tools.checkstyle.utils.CheckUtil to class com.puppycrawl.tools.checkstyle.checks.metrics.AbstractClassCouplingCheck.ClassContext & inlined to public visitType(ast DetailAST) : void",
+  "source_file": "src/main/java/com/puppycrawl/tools/checkstyle/checks/metrics/AbstractClassCouplingCheck.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "72e2da2da84fae761f14ceeb822bd3e946690c78_820_877__895_952_231_234",
+  "file": "72e2da2da84fae761f14ceeb822bd3e94669.json",
+  "project": "hibernate-orm",
+  "type": "Move And Inline Method",
+  "description": "Move And Inline Method\tpublic getEntityInstance(data Data) : Object moved from class org.hibernate.sql.results.graph.entity.internal.AbstractBatchEntitySelectFetchInitializer to class org.hibernate.sql.results.graph.entity.internal.EntityInitializerImpl & inlined to public resolveInstance(data EntityInitializerData) : void",
+  "source_file": "hibernate-core/src/main/java/org/hibernate/sql/results/graph/entity/internal/EntityInitializerImpl.java",
+  "developer_passed": true,
+  "incomplete_caught": false
+ },
+ {
+  "id": "2903fc918dd87be53192aa1065047392f7adf4d1_76_98__79_110_156_161",
+  "file": "2903fc918dd87be53192aa1065047392f7ad.json",
+  "project": "javaparser",
+  "type": "Move And Inline Method",
+  "description": "Move And Inline Method\tpublic solveSymbol(name String) : SymbolReference<? extends ResolvedValueDeclaration> moved from class com.github.javaparser.symbolsolver.javaparsermodel.contexts.MethodCallExprContext to class com.github.javaparser.symbolsolver.javaparsermodel.contexts.BlockStmtContext & inlined to public solveSymbol(name String) : SymbolReference<? extends ResolvedValueDeclaration>",
+  "source_file": "javaparser-symbol-solver-core/src/main/java/com/github/javaparser/symbolsolver/javaparsermodel/contexts/BlockStmtContext.java",
+  "developer_passed": true,
+  "incomplete_caught": false
+ },
+ {
+  "id": "0276320abf2c66cae14d2ad24e2b2fb0386943b3_63_98__61_95_45_47",
+  "file": "0276320abf2c66cae14d2ad24e2b2fb03869.json",
+  "project": "pmd",
+  "type": "Move And Inline Method",
+  "description": "Move And Inline Method\tpublic reportError(error ProcessingError) : void moved from class net.sourceforge.pmd.RuleContext to class net.sourceforge.pmd.processor.PmdRunnable & inlined to public run() : void",
+  "source_file": "pmd-core/src/main/java/net/sourceforge/pmd/processor/PmdRunnable.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "ead1412d06bf2ba7eaec982231023aef4aed370a_88_91__77_80_66_68",
+  "file": "ead1412d06bf2ba7eaec982231023aef4aed.json",
+  "project": "javaparser",
+  "type": "Move And Inline Method",
+  "description": "Move And Inline Method\tpublic setDoNotConsiderAnnotationsAsNodeStartForCodeAttribution(newValue boolean) : void moved from class com.github.javaparser.CommentsInserter to class com.github.javaparser.bdd.steps.CommentParsingSteps & inlined to public whenTheDoNotConsiderAnnotationsAsNodeStartForCodeAttributionIsTrueOnTheJavaParser(value boolean) : void",
+  "source_file": "javaparser-testing/src/test/java/com/github/javaparser/bdd/steps/CommentParsingSteps.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "7a9913aa64f911e41eae958b757e73a5d2f93205_232_247__629_644",
+  "file": "7a9913aa64f911e41eae958b757e73a5d2f9.json",
+  "project": "checkstyle",
+  "type": "Move And Rename Method",
+  "description": "Move And Rename Method\tprivate isWhitespace(codePoints int[], index int) : boolean from class com.puppycrawl.tools.checkstyle.checks.whitespace.NoWhitespaceBeforeCheck to public isCodePointWhitespace(codePoints int[], index int) : boolean from class com.puppycrawl.tools.checkstyle.utils.CommonUtil",
+  "source_file": "src/main/java/com/puppycrawl/tools/checkstyle/checks/whitespace/NoWhitespaceBeforeCheck.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "1540ec6d9148fc14fc1673f4df1d33030d2ffcf7_13_15__13_15",
+  "file": "1540ec6d9148fc14fc1673f4df1d33030d2f.json",
+  "project": "pmd",
+  "type": "Move And Rename Method",
+  "description": "Move And Rename Method\tpublic DartTokenizerTest2() from class net.sourceforge.pmd.cpd.DartTokenizerTest2 to public DartTokenizerTest() from class net.sourceforge.pmd.cpd.DartTokenizerTest",
+  "source_file": "pmd-dart/src/test/java/net/sourceforge/pmd/cpd/DartTokenizerTest2.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "a9c3d3ac68223c83a98022eb88bbcf0f14a66863_49_55__192_198",
+  "file": "a9c3d3ac68223c83a98022eb88bbcf0f14a6.json",
+  "project": "guava",
+  "type": "Move And Rename Method",
+  "description": "Move And Rename Method\tpublic testServiceStartStop() : void from class com.google.common.util.concurrent.AbstractIdleServiceTest.FunctionalTest to public testFunctionalServiceStartStop() : void from class com.google.common.util.concurrent.AbstractIdleServiceTest",
+  "source_file": "android/guava-tests/test/com/google/common/util/concurrent/AbstractIdleServiceTest.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "868883819020b0780313358e00f6132b3e8dc73f_215_224__207_216",
+  "file": "868883819020b0780313358e00f6132b3e8d.json",
+  "project": "pmd",
+  "type": "Move And Rename Method",
+  "description": "Move And Rename Method\tpublic provideParameters() : Object[] from class net.sourceforge.pmd.lang.document.TextDocumentTest.DocumentsProvider to package documentProvider() : Object[] from class net.sourceforge.pmd.lang.document.TextDocumentTest",
+  "source_file": "pmd-core/src/test/java/net/sourceforge/pmd/lang/document/TextDocumentTest.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "a9c3d3ac68223c83a98022eb88bbcf0f14a66863_57_73__200_216",
+  "file": "a9c3d3ac68223c83a98022eb88bbcf0f14a6.json",
+  "project": "guava",
+  "type": "Move And Rename Method",
+  "description": "Move And Rename Method\tpublic testStart_failed() : void from class com.google.common.util.concurrent.AbstractIdleServiceTest.FunctionalTest to public testFunctionalStart_failed() : void from class com.google.common.util.concurrent.AbstractIdleServiceTest",
+  "source_file": "android/guava-tests/test/com/google/common/util/concurrent/AbstractIdleServiceTest.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "1ca666934fbff924f51dc5e59e47f7da40b91014_250_258__653_662",
+  "file": "1ca666934fbff924f51dc5e59e47f7da40b9.json",
+  "project": "checkstyle",
+  "type": "Move Method",
+  "description": "Move Method\tprivate extractQualifiedName(ast DetailAST) : String from class com.puppycrawl.tools.checkstyle.checks.design.FinalClassCheck to public extractQualifiedName(ast DetailAST) : String from class com.puppycrawl.tools.checkstyle.utils.CheckUtil",
+  "source_file": "src/main/java/com/puppycrawl/tools/checkstyle/checks/design/FinalClassCheck.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "0e81f51c40996b42cb262dc2397126cee8f60965_61_70__56_64",
+  "file": "0e81f51c40996b42cb262dc2397126cee8f6.json",
+  "project": "javaparser",
+  "type": "Move Method",
+  "description": "Move Method\tpublic solveMethodAsUsage(name String, parameterTypes List<TypeUsage>, typeSolver TypeSolver, invokationContext Context) : Optional<MethodUsage> from class me.tomassetti.symbolsolver.model.typesystem.TypeUsageOfTypeParameter to private solveMethodAsUsage(tp TypeUsageOfTypeParameter, name String, parameterTypes List<TypeUsage>, typeSolver TypeSolver, invokationContext Context) : Optional<MethodUsage> from class me.tomassetti.symbolsolver.resolution.javaparser.contexts.MethodCallExprContext",
+  "source_file": "src/main/java/me/tomassetti/symbolsolver/model/typesystem/TypeUsageOfTypeParameter.java",
+  "developer_passed": true,
+  "incomplete_caught": false
+ },
+ {
+  "id": "12d40eb6dcc965cc0523c4f2df71cf52a6a290e8_267_287__1724_1744",
+  "file": "12d40eb6dcc965cc0523c4f2df71cf52a6a2.json",
+  "project": "pmd",
+  "type": "Move Method",
+  "description": "Move Method\tpublic collectMostSpecific(commonSubtype JTypeMirror) : Collector<JMethodSig,?,List<JMethodSig>> from class net.sourceforge.pmd.lang.java.types.internal.infer.OverloadComparator to public collectMostSpecific(commonSubtype JTypeMirror) : Collector<JMethodSig,?,List<JMethodSig>> from class net.sourceforge.pmd.lang.java.types.TypeOps",
+  "source_file": "pmd-java/src/main/java/net/sourceforge/pmd/lang/java/types/internal/infer/OverloadComparator.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "07eed063f9dd2b6b6b121f76d9656f8e61fb61c7_2066_2069__72_75",
+  "file": "07eed063f9dd2b6b6b121f76d9656f8e61fb.json",
+  "project": "guava",
+  "type": "Move Method",
+  "description": "Move Method\tpublic waitForCall() : void from class com.google.common.util.concurrent.FuturesTest.SingleCallListener to public waitForCall() : void from class com.google.common.util.concurrent.JdkFutureAdaptersTest.SingleCallListener",
+  "source_file": "android/guava-tests/test/com/google/common/util/concurrent/FuturesTest.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ },
+ {
+  "id": "1ca666934fbff924f51dc5e59e47f7da40b91014_399_409__653_662",
+  "file": "1ca666934fbff924f51dc5e59e47f7da40b9.json",
+  "project": "checkstyle",
+  "type": "Move Method",
+  "description": "Move Method\tprivate extractQualifiedName(ast DetailAST) : String from class com.puppycrawl.tools.checkstyle.checks.coding.UnusedLocalVariableCheck to public extractQualifiedName(ast DetailAST) : String from class com.puppycrawl.tools.checkstyle.utils.CheckUtil",
+  "source_file": "src/main/java/com/puppycrawl/tools/checkstyle/checks/coding/UnusedLocalVariableCheck.java",
+  "developer_passed": true,
+  "incomplete_caught": true
+ }
+]

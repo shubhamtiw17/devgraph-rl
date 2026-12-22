@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GRAFT — graph-verified refactoring demo</title>
+<style>
+  /* Plain research-project page: white, system font, blue links, simple rules. */
+  :root { --ink:#24292f; --muted:#57606a; --rule:#d0d7de; --soft:#f6f8fa; --link:#0969da;
+          --ok:#1a7f37; --bad:#cf222e; --skip:#8c959f;
+          --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: var(--ink);
+         font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  header, main, footer { max-width: 1100px; margin: auto; padding-left: 24px; padding-right: 24px; }
+  header { padding-top: 32px; padding-bottom: 8px; }
+  .kicker { display: none; }
+  h1 { margin: 0 0 6px; font-size: 28px; font-weight: 600; }
+  header p { margin: 0; color: var(--muted); max-width: 75ch; }
+  main { padding-top: 20px; padding-bottom: 40px; display: grid; gap: 32px;
+         grid-template-columns: 230px minmax(0, 1fr); align-items: start; }
+  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+  aside { position: sticky; top: 12px; }
+  .panel { min-width: 0; }
+  .content { display: grid; gap: 28px; min-width: 0; }
+  h2 { font-size: 17px; font-weight: 600; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 1px solid var(--rule); }
+  h2 .fig { display: none; }
+  select { width: 100%; padding: 5px 6px; margin-bottom: 8px; font: inherit; font-size: 14px;
+           border: 1px solid var(--rule); border-radius: 6px; background: #fff; color: var(--ink); }
+  .stats { display: grid; gap: 2px; margin: 4px 0 12px; font-size: 13px; color: var(--muted); }
+  .stat .v { font-weight: 600; color: var(--ink); font-size: 15px; }
+  #list { list-style: none; margin: 0; padding: 0; max-height: 65vh; overflow: auto; border: 1px solid var(--rule); border-radius: 6px; }
+  #list li { padding: 7px 10px; cursor: pointer; border-bottom: 1px solid var(--rule); font-size: 14px; }
+  #list li:last-child { border-bottom: 0; }
+  #list li:hover { background: var(--soft); }
+  #list li.active { background: #ddf4ff; box-shadow: inset 3px 0 0 var(--link); }
+  #list li[data-f] { display: flex; justify-content: space-between; gap: 8px; padding: 5px 10px 5px 18px; }
+  #list .miss { color: var(--bad); font-size: 12px; }
+  #list li.grp { position: sticky; top: 0; background: var(--soft); font-size: 12px; font-weight: 600;
+                 color: var(--muted); cursor: default; padding: 5px 10px; }
+  #list li.grp span { font-weight: 400; float: right; }
+  #list li.grp:hover { background: var(--soft); }
+  .title { font-size: 21px; font-weight: 600; letter-spacing: -0.01em; } .title span { color: var(--muted); font-weight: 400; }
+  .desc { font: 13px/1.6 var(--mono); background: var(--soft); border: 1px solid var(--rule); border-radius: 6px;
+          padding: 8px 10px; margin-top: 8px; overflow-wrap: anywhere; }
+  .meta { color: var(--muted); font-size: 14px; margin-top: 8px; }
+  code { font: 12.5px var(--mono); background: var(--soft); padding: 1px 4px; border-radius: 4px; overflow-wrap: anywhere; }
+  .row2 { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 28px; }
+  @media (max-width: 900px) { .row2 { grid-template-columns: minmax(0,1fr); } }
+  .step { display: grid; grid-template-columns: 20px 1fr; gap: 6px; padding: 5px 0; }
+  .step .b { font-weight: 700; }
+  .step.ok .b { color: var(--ok); } .step.bad .b { color: var(--bad); } .step.skip .b { color: var(--skip); }
+  .step .r { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .verdict { margin-top: 8px; font-weight: 600; } .verdict.ok { color: var(--ok); } .verdict.bad { color: var(--bad); }
+  svg { width: 100%; display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; background: var(--c); }
+  .caption { font-size: 13px; color: var(--muted); margin-top: 4px; }
+  #tip { position: fixed; pointer-events: none; background: #fff; border: 1px solid var(--rule); border-radius: 6px;
+         box-shadow: 0 2px 8px rgba(0,0,0,.08); padding: 6px 8px; font-size: 12px; display: none; max-width: 420px; }
+  pre.diff { margin: 0; max-height: 380px; overflow: auto; font: 12px/1.5 var(--mono); background: var(--soft);
+             border: 1px solid var(--rule); border-radius: 6px; padding: 8px 10px; }
+  .add { color: var(--ok); } .del { color: var(--bad); } .hunk { color: var(--link); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
+  td, th { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--rule); }
+  th { background: var(--soft); font-weight: 600; }
+  td.name { font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  footer { padding-top: 14px; padding-bottom: 32px; border-top: 1px solid var(--rule); color: var(--muted); font-size: 13px; }
+  a { color: var(--link); text-decoration: none; } a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<header>
+  <div class="kicker">Research prototype · SWE-Refactor</div>
+  <h1>GRAFT: graph-verified refactoring</h1>
+  <p>Each task is a real Java refactoring from the SWE-Refactor benchmark. GRAFT builds a code knowledge graph,
+     predicts which methods a refactoring affects, and verifies a patch step by step (parse → AST → graph → tests).
+     The developer's own patch should pass; the same patch with a required file removed should be caught.
+     All results were precomputed on the real repositories.</p>
+</header>
+
+<main>
+  <aside class="panel">
+    <h2>Tasks</h2>
+    <select id="fType"><option value="">All refactoring types</option></select>
+    <select id="fProj"><option value="">All projects</option></select>
+    <div class="stats" id="stats"></div>
+    <ul id="list"></ul>
+  </aside>
+
+  <section class="content">
+    <div class="panel" id="taskPanel"><h2>Task</h2><div id="task">Loading…</div></div>
+
+    <div class="panel">
+      <h2>Impact set in the code graph</h2>
+      <svg id="graph" role="img" aria-label="Graph of the source method and affected methods"></svg>
+      <div class="caption" id="gcap"></div>
+      <div class="legend">
+        <span style="--c:#cf222e">source method</span>
+        <span style="--c:#0969da">caller</span>
+        <span style="--c:#54aeff">target caller</span>
+        <span style="--c:#bf8700">override</span>
+      </div>
+    </div>
+
+    <div class="row2">
+      <div class="panel"><h2>Developer patch</h2><div id="dev"></div></div>
+      <div class="panel"><h2>Incomplete patch</h2><div id="neg"></div></div>
+    </div>
+
+    <div class="row2">
+      <div class="panel"><h2>Selected tests</h2><div id="tests"></div></div>
+      <div class="panel"><h2>Developer diff (source file)</h2><pre class="diff" id="diff"></pre></div>
+    </div>
+  </section>
+</main>
+<div id="tip"></div>
+<footer>GRAFT · research prototype · <a href="https://github.com/shubhamtiw17/devgraph-rl">source code</a> · benchmark: SWE-Refactor</footer>
+
+<script>
+const DATA = "data/";
+const STEPS = ["parse", "ast", "kg", "tests"];
+const STEP_NAME = { parse: "Parse", ast: "AST rules", kg: "Graph (dangling calls)", tests: "Targeted tests" };
+const ROLE_COLOR = { source: "#cf222e", caller: "#0969da", "target-caller": "#54aeff", override: "#bf8700" };
+let index = [], current = null;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const short = id => (id || "").replace(/^method:/, "").split(".").slice(-1)[0];
+
+async function init() {
+  try {
+    index = await (await fetch(DATA + "index.json")).json();
+  } catch (e) {
+    $("task").textContent = "Could not load data/index.json. Serve this folder over HTTP (python -m http.server).";
+    return;
+  }
+  for (const t of [...new Set(index.map(x => x.type))].sort()) $("fType").add(new Option(t, t));
+  for (const p of [...new Set(index.map(x => x.project))].sort()) $("fProj").add(new Option(p, p));
+  $("fType").onchange = $("fProj").onchange = renderList;
+  const dev = index.filter(x => x.developer_passed).length;
+  const negs = index.filter(x => x.incomplete_caught !== null);
+  const caught = negs.filter(x => x.incomplete_caught).length;
+  $("stats").innerHTML =
+    `<div class="stat"><span class="v">${dev}/${index.length}</span> developer patches pass</div>
+     <div class="stat"><span class="v">${caught}/${negs.length}</span> incomplete patches caught</div>`;
+  renderList();
+}
+
+function renderList() {
+  // Grouped by refactoring type: a small header per type, then one compact row per task
+  const ft = $("fType").value, fp = $("fProj").value;
+  const items = index.filter(x => (!ft || x.type === ft) && (!fp || x.project === fp));
+  const groups = {};
+  items.forEach(x => (groups[x.type] ||= []).push(x));
+  $("list").innerHTML = Object.keys(groups).sort().map(type =>
+    `<li class="grp">${esc(type)} <span>${groups[type].length}</span></li>` +
+    groups[type].map(x => {
+      const flag = !x.developer_passed ? '<span class="miss">false alarm</span>'
+                 : x.incomplete_caught === false ? '<span class="miss">missed</span>' : "";
+      return `<li data-f="${esc(x.file)}"><span>${esc(x.project)}</span>${flag}</li>`;
+    }).join("")).join("") || "<li class='grp'>No tasks match.</li>";
+  for (const li of $("list").querySelectorAll("li[data-f]")) li.onclick = () => load(li.dataset.f);
+  if (items.length && (!current || !items.some(x => x.file === current))) load(items[0].file);
+  else highlight();
+}
+
+function highlight() {
+  for (const li of $("list").querySelectorAll("li[data-f]")) li.classList.toggle("active", li.dataset.f === current);
+}
+
+async function load(file) {
+  current = file; highlight();
+  const d = await (await fetch(DATA + file)).json();
+  if (current !== file) return;
+  renderTask(d); renderGraph(d.graph); renderTests(d.tests); renderDiff(d.diff);
+  $("dev").innerHTML = ladder(d.developer.checks, d.developer.passed, true);
+  $("neg").innerHTML = d.incomplete
+    ? `<div class="meta" style="margin:0 0 6px">Removed ${esc(d.incomplete.kind)} file: <code>${esc(d.incomplete.dropped.split("/").pop())}</code></div>` +
+      ladder(d.incomplete.checks, !d.incomplete.caught, false)
+    : `<div class="meta">No required file to remove for this task.</div>`;
+}
+
+function renderTask(d) {
+  const t = d.task;
+  $("task").innerHTML =
+    `<div class="title">${esc(t.type)} <span>· ${esc(t.project)}</span></div>
+     <div class="desc">${esc(t.description)}</div>
+     <div class="meta">Source file: <code>${esc(t.source_file)}</code><br>
+       The developer's commit changed ${d.patch_files} file(s); ${d.tangled_files} of them fall outside the predicted impact set
+       (unrelated edits in the same commit).</div>`;
+}
+
+function ladder(checks, passed, isDev) {
+  const rows = STEPS.map(k => {
+    const c = checks[k];
+    if (!c) return `<div class="step skip"><div class="b">–</div><div><div class="n">${STEP_NAME[k]}</div>
+      <div class="r">${k === "tests" ? "Not run in the demo (runs in Docker)" : "Not reached"}</div></div></div>`;
+    const reasons = (c.reasons || []).slice(0, 2).map(esc).join("<br>");
+    return `<div class="step ${c.ok ? "ok" : "bad"}"><div class="b">${c.ok ? "✓" : "✗"}</div>
+      <div><div class="n">${STEP_NAME[k]}</div>${reasons ? `<div class="r">${reasons}</div>` : ""}</div></div>`;
+  }).join("");
+  const good = isDev ? passed : !passed;
+  const text = isDev ? (passed ? "Passes, as expected" : "Rejected (false alarm)")
+                     : (passed ? "Missed: the incomplete patch passed" : "Caught, as expected");
+  return `<div class="ladder">${rows}</div><div class="verdict ${good ? "ok" : "bad"}">${text}</div>`;
+}
+
+function renderGraph(g) {
+  // Layered layout: source method(s) on the left, one column per role to the right
+  const svg = $("graph"), W = svg.clientWidth || 800;
+  const nodes = g.nodes.map(n => ({ ...n }));
+  const cols = [["source"], ["caller", "target-caller"], ["override"], ["other"]];
+  const colOf = n => Math.max(0, cols.findIndex(c => c.includes(n.role || "other")));
+  const groups = cols.map((_, i) => nodes.filter(n => colOf(n) === i)).filter(c => c.length);
+  const ROW = 34, PAD = 30, H = Math.max(140, PAD * 2 + ROW * Math.max(1, ...groups.map(c => c.length)));
+  groups.forEach((c, gi) => {
+    const L = 170, R = 200;  // room for labels left of the source and right of the last column
+    const x = groups.length === 1 ? W / 2 : L + gi * ((W - L - R) / (groups.length - 1));
+    c.forEach((n, i) => { n.x = x; n.y = H / 2 + (i - (c.length - 1) / 2) * ROW; });
+  });
+  const pos = Object.fromEntries(nodes.map(n => [n.id, n]));
+  const edges = g.edges.filter(e => pos[e.from] && pos[e.to] && e.from !== e.to);
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.style.height = H + "px";
+  const curve = (a, b) => { const mx = (a.x + b.x) / 2; return `M${a.x},${a.y} C${mx},${a.y} ${mx},${b.y} ${b.x},${b.y}`; };
+  svg.innerHTML =
+    edges.map(e => `<path d="${curve(pos[e.from], pos[e.to])}" fill="none" stroke="var(--muted)" stroke-opacity=".55"
+       stroke-width="1" ${e.conf === "name" ? 'stroke-dasharray="3 3"' : ""}/>`).join("") +
+    nodes.map((n, i) => {
+      const left = groups.length > 1 && colOf(n) === 0, anchor = left ? "end" : "start", dx = left ? -12 : 12;
+      return `<g data-i="${i}"><circle cx="${n.x}" cy="${n.y}" r="5.5" fill="${ROLE_COLOR[n.role] || "var(--other)"}"/>
+        <text x="${n.x + dx}" y="${n.y + 4}" text-anchor="${groups.length === 1 ? "middle" : anchor}" ${groups.length === 1 ? `dy="-14" dx="${-dx}"` : ""}
+          font-size="12" fill="var(--ink)">${esc(n.name || short(n.id))}</text></g>`;
+    }).join("");
+  const others = nodes.length - groups[0]?.length;
+  $("gcap").textContent = !nodes.length ? "No graph nodes for this task."
+    : others > 0 ? `The source method and ${others} affected method(s). Dashed lines are name-only links${g.truncated ? "; showing the first " + nodes.length + " nodes" : ""}.`
+    : "No other method depends on the source method, so the refactoring is local to its file.";
+  const tip = $("tip");
+  svg.querySelectorAll("g[data-i]").forEach(el => {
+    const n = nodes[+el.dataset.i];
+    el.onmousemove = ev => { tip.style.display = "block"; tip.style.left = ev.clientX + 12 + "px"; tip.style.top = ev.clientY + 12 + "px";
+      tip.innerHTML = `<b>${esc(n.class)}#${esc(n.name)}</b><br>role: ${esc(n.role)}<br>${esc(n.file)}`; };
+    el.onmouseleave = () => { tip.style.display = "none"; };
+  });
+}
+
+function renderTests(tests) {
+  if (!tests.length) { $("tests").innerHTML = `<div class="meta">No linked tests: verification falls back to compile-only.</div>`; return; }
+  const via = { graph: "call graph", convention: "naming", "graph-name": "name match" }, N = 10;
+  $("tests").innerHTML = `<table><colgroup><col><col style="width:92px"><col style="width:44px"></colgroup>
+    <tr><th>Test</th><th>Found via</th><th>Hops</th></tr>` +
+    tests.slice(0, N).map(t => { const name = `${short(t.class)}.${t.method}`;
+      return `<tr><td class="name" title="${esc(name)}">${esc(name)}</td><td>${via[t.via] || esc(t.via)}</td>
+      <td>${t.distance === 99 ? "–" : t.distance}</td></tr>`; }).join("") + `</table>` +
+    (tests.length > N ? `<div class="caption">and ${tests.length - N} more</div>` : "");
+}
+
+function renderDiff(diff) {
+  $("diff").innerHTML = (diff || "(no diff)").split("\n").map(l => {
+    const c = l.startsWith("@@") ? "hunk" : l.startsWith("+") && !l.startsWith("+++") ? "add" : l.startsWith("-") && !l.startsWith("---") ? "del" : "";
+    return c ? `<span class="${c}">${esc(l)}</span>` : esc(l);
+  }).join("\n");
+}
+
+window.addEventListener("resize", () => current && load(current));
+init();
+</script>
+</body>
+</html>

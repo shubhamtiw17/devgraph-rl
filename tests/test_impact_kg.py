@@ -7,6 +7,8 @@ pytest.importorskip("tree_sitter_language_pack")
 from src.kg.graph import build_kg  # noqa: E402
 from src.kg.impact import predict_impact  # noqa: E402
 
+# ------------------------------------------------------------ prediction on a small repo
+
 REPO = {
     "src/main/java/p/A.java": """
 package p;
@@ -59,3 +61,21 @@ def test_inline_marks_target_caller(kg):
           "Inline Method public helper(x int) : int inlined to public useTwice() : int in class p.A"))
     roles = {kg.g.nodes[n]["id"]: r for n, r in imp.methods.items()}
     assert roles["p.A#useTwice"] == "caller" and roles["p.C#go"] == "caller"
+
+
+def test_impact_narrows_overloads_and_respects_package_visibility(tmp_path):
+    files = {
+        "src/main/java/p/H.java": ("package p;\npublic class H {\n"
+            "    public static boolean is(String a, String b) { return is(1, b); }\n"
+            "    static boolean is(int a, String b) { return true; }\n}\n"),
+        "src/main/java/q/U.java": "package q;\npublic class U {\n    boolean f() { return p.H.is(\"x\", \"y\"); }\n}\n",
+    }
+    for k, v in files.items():
+        (tmp_path / k).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / k).write_text(v)
+    kg = build_kg(tmp_path)
+    inst = SimpleNamespace(type="Inline Method", methodNameBefore="p.H#is",
+        description="Inline Method package is(a int, b String) : boolean inlined to public is(a String, b String) : boolean in class p.H")
+    imp = predict_impact(kg, inst)
+    assert len(imp.source_nodes) == 1 and "int" in imp.source_nodes[0]
+    assert "src/main/java/q/U.java" not in imp.files      # package-private: not callable from q

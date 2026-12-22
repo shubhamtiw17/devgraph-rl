@@ -151,3 +151,17 @@ def test_duplicate_trees_new_nested_target_only_in_other_copy(tmp_path):
     partial = Patch({"android/src/p/A.java": moved_a, "main/src/p/A.java": moved_a, "main/src/p/T.java": moved_t})
     rep = verify(inst, kg, wt, partial, run_tests=False)
     assert rep.first_failure == "ast" and "helper not found in p.T.Inner" in rep.checks["ast"].reasons
+
+
+def test_inline_into_same_name_overload(tmp_path):
+    before = {"src/main/java/p/A.java": ("package p;\npublic class A {\n"
+        "    boolean isName(String a) { return isName(a, \"x\"); }\n"
+        "    boolean isName(String a, String b) { return a.equals(b); }\n}\n")}
+    wt = _repo(tmp_path, before)
+    kg = build_kg(wt)
+    desc = ("Inline Method private isName(a String, b String) : boolean inlined to "
+            "package isName(a String) : boolean in class p.A")
+    inst = _inst("Inline Method", desc, "p.A#isName")
+    after = "package p;\npublic class A {\n    boolean isName(String a) { return a.equals(\"x\"); }\n}\n"
+    rep = verify(inst, kg, wt, Patch({"src/main/java/p/A.java": after}), run_tests=False)
+    assert rep.checks["ast"].ok, rep.checks["ast"].reasons

@@ -114,15 +114,25 @@ def check_ast(inst, imp: ImpactSet, before: dict[str, JavaFile], after: dict[str
         targets = _methods(after, tgt.target_class, tgt.target_method) if tgt.target_method else []
         if tgt.target_method and not targets:
             reasons.append(f"inline target {tgt.target_method} not found in {tgt.target_class}")
-        elif any(c.name == name for m in targets for c in m.calls):
-            reasons.append(f"{tgt.target_method} still calls {name}")
+        else:
+            sig_after = {m.signature for m in _methods(after, src_cls, name)}
+            removed = [m for m in _methods(before, src_cls, name) if m.signature not in sig_after]
+            arities = {len(m.params) for m in removed}
+            kept = {len(m.params) for m in _methods(after, src_cls, name)}
+            def leftover(c) -> bool:
+                if c.name != name:
+                    return False
+                if not arities or c.n_args < 0:
+                    return True
+                return c.n_args in arities and c.n_args not in kept
+            if any(leftover(c) for m in targets for c in m.calls):
+                reasons.append(f"{tgt.target_method} still calls {name}")
     else:
         reasons.append(f"unknown refactoring type {t}")
     return Check(not reasons, reasons, {"source_before": n_before, "source_after": n_after})
 
 
 def _simple(type_text: str | None) -> str:
-    """'java.util.List<Foo>' -> 'List'; 'Outer.Inner' -> 'Inner'."""
     if not type_text:
         return ""
     base = type_text.split("<", 1)[0].replace("[]", "").replace("...", "").strip()
@@ -143,7 +153,7 @@ def check_kg(inst, kg: CodeKG, imp: ImpactSet, before: dict[str, JavaFile], afte
         return Check(True, detail={"callers_checked": 0})
     name = inst.methodNameBefore.rsplit("#", 1)[-1]
     src_cls = inst.methodNameBefore.rsplit("#", 1)[0]
-    if _methods(after, src_cls, name):                
+    if _methods(after, src_cls, name):          
         return Check(True, detail={"callers_checked": 0})
     target = imp.target.target_class or ""
     target_simple = target.rsplit(".", 1)[-1]
@@ -161,11 +171,11 @@ def check_kg(inst, kg: CodeKG, imp: ImpactSet, before: dict[str, JavaFile], afte
         cls, mname = meta["class_fqn"], meta["name"]
         b = _methods(before, cls, mname)
         a = _methods(after, cls, mname)
-        if not a:                        
+        if not a:                           
             continue
         checked += 1
         if moved and target and (cls == target or cls.startswith(target + ".") or target.startswith(cls + ".")):
-            continue            
+            continue                                         # caller lives in/around the target class
         calls_b = Counter((c.receiver, c.n_args) for m in b for c in m.calls if c.name == name)
         stale = 0
         for m in a:
@@ -173,7 +183,7 @@ def check_kg(inst, kg: CodeKG, imp: ImpactSet, before: dict[str, JavaFile], afte
                 if c.name != name or calls_b[(c.receiver, c.n_args)] == 0:
                     continue
                 if moved and _simple(_receiver_type(m, c.receiver)) == target_simple:
-                    continue                 
+                    continue                       
                 stale += 1
         if stale and (not moved or role == "caller"):
             reasons.append(f"{meta['id']} still calls {name} as before ({stale}x)")
@@ -225,7 +235,7 @@ def verify(inst, kg: CodeKG, wt: Path, patch: Patch, run_tests: bool = True) -> 
             rel.add(kg.g.nodes[node]["file"])
         tc = tc.rsplit(".", 1)[0] if "." in tc else ""
     before_texts = {p: _read(wt, p) for p in rel}
-    if run_tests and nodes:   
+    if run_tests and nodes:                                 
         sel = select_tests(kg, nodes)
         if sel.tests:
             _baseline(inst, wt, sel, inst.compileJDK or 17)
