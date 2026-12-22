@@ -28,7 +28,7 @@ experiments, so results can be reproduced and defended in the paper. The researc
 | Targeted reward: mutant kill rate / speed-up / coverage | 82% / 5.8× median / 22 of 22 tasks |
 | Verification stack: developer patches pass / incomplete patches caught | 100% / 93.8% (32 train tasks) |
 | Commits with files outside the impact set (tangled) | 28 / 32 (88%) |
-| Public demo | Hugging Face Space `graft-demo` (static, 30 tasks) |
+| Public demo | [huggingface.co/spaces/shubham6969/graft-demo](https://huggingface.co/spaces/shubham6969/graft-demo) (static, 30 tasks) |
 
 ---
 
