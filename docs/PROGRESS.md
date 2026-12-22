@@ -17,7 +17,8 @@ experiments, so results can be reproduced and defended in the paper. The researc
 |---|---|
 | Week 1 — benchmark + build harness | ✅ Done |
 | Week 2 — Java parser, Code-KG, impact sets, targeted test rewards | ✅ Done |
-| Week 3 — verification stack, agents as prompts, baselines B1–B2 | ⏳ Next |
+| Week 3a — verification stack + free public demo | ✅ Done |
+| Week 3b — warm worktrees, agents as prompts, baselines B1–B2 | ⏳ Next |
 | Projects building at `before` and `after` | **17 / 17** |
 | Tests run per state | ~63,000 |
 | Known failing tests at the reference | 3 (junit5), identical at both states |
@@ -25,6 +26,9 @@ experiments, so results can be reproduced and defended in the paper. The researc
 | Test recall on JaCoCo-covered methods | 93.0% |
 | Impact sets: core recall / unambiguous call-site recall | 100% / 100% |
 | Targeted reward: mutant kill rate / speed-up / coverage | 82% / 5.8× median / 22 of 22 tasks |
+| Verification stack: developer patches pass / incomplete patches caught | 100% / 93.8% (32 train tasks) |
+| Commits with files outside the impact set (tangled) | 28 / 32 (88%) |
+| Public demo | Hugging Face Space `graft-demo` (static, 30 tasks) |
 
 ---
 
@@ -310,7 +314,53 @@ baseline and fails on the mutant.
 
 ---
 
-## 7. Decisions that affect the experiments
+## 7. Week 3a — Verification stack and public demo (2026-12-21 → 12-22)
+
+### 7.1 Verification stack (M4) — `src/verify/` (step 3.1)
+One call, `verify(inst, kg, worktree, patch)`, runs the checks in order and stops at the first failure:
+
+| Check | What it tests |
+|---|---|
+| apply | Patch applies inside the repo (no paths outside it) |
+| parse | Every changed Java file parses |
+| ast | Per-type rules: Extract (new method exists and is called), Move (gone from source, present in target), Inline (removed overload gone, target no longer calls it) |
+| kg | No dangling calls: callers with an exact edge to the old method still call it the old way |
+| tests | Targeted tests against a cached baseline (full build kept for final evaluation) |
+
+Exit check `python -m src.verify.check_stack` (static checks, 32 train tasks):
+
+| Metric | Result | Target |
+|---|---|---|
+| Developer patches pass | 100% (32/32) | ≥ 90% |
+| Incomplete patches caught (one required file dropped) | 93.8% (30/32) | ≥ 90% |
+| Commits with files outside the impact set | 28/32, median 3 extra files | (finding) |
+
+**Finding for the paper:** 88% of developer commits are tangled, so exact-diff matching would punish correct refactorings. This supports verifying behaviour (AST + graph + tests) instead of matching the reference diff.
+
+### 7.2 Issues found and fixed in week 3
+
+| Issue | Fix |
+|---|---|
+| False kg failures when a method moves into the receiver's own type (guava) | Accept unchanged calls whose receiver type is the target class |
+| Same-name methods linked by name only (javaparser) | kg check counts exact call edges only |
+| Negative test dropped files unrelated to the refactoring | Drop a predicted caller file the developer changed, else the source file |
+| guava keeps duplicate source trees (`android/`, `guava/`) with identical classes | Check the copy nearest the task's source file, chosen by top-level class |
+| Inline into a same-name overload flagged as leftover call (pmd) | Only calls matching the removed overload's argument count count |
+| Impact set took every overload as the source | Narrow overloads by the description's parameter types |
+| Callers in other packages listed for a package-private method | Respect Java visibility (package-private: same package; private: same file) |
+
+### 7.3 Known limitations (week 3)
+- Callers reached only through override dispatch are skipped by the static kg check (hibernate `EntityInitializer`); the test tier is responsible for these.
+- A tangled commit can change a same-name call in a predicted caller file (javaparser `MethodCallExprContext`); dropping it is then harmless and counts as a miss.
+
+### 7.4 Public demo (steps 3.2–3.4)
+- `scripts/export_demo.py` exports 30 train tasks (5 per type, 11 projects, 255 KB) as one JSON per task: graph excerpt, impact set, selected tests, both verification reports, source diff.
+- `demo/index.html`: a single static page, no build step; `demo/README.md` configures the Hugging Face Space (`sdk: static`).
+- Deployed for free on Hugging Face Spaces (`graft-demo`). Only train tasks are shown; the test split stays unseen.
+
+---
+
+## 8. Decisions that affect the experiments
 
 | # | Decision | Reason |
 |---|---|---|
@@ -326,10 +376,13 @@ baseline and fails on the mutant.
 | D10 | Planner reward weights recall over precision (F2) | A missed location breaks the build; an extra one only costs a look |
 | D11 | Impact call-site recall is gated on unambiguous names; the all-match number is reported as a lower bound | Text ground truth cannot tell same-name methods apart |
 | D12 | All tuning of KG/impact/test selection uses the train split only | Keeps the test split untouched for evaluation |
+| D13 | Round-based RL: the Mac is the environment and reward server; Kaggle/Colab notebooks run generation and training in batches | Free GPUs have no Docker, so rewards cannot run there |
+| D14 | Verification judges behaviour (AST + graph + tests), never similarity to the developer diff | 88% of developer commits are tangled |
+| D15 | The public demo shows train tasks only, with precomputed results | Keeps the test split unseen; free static hosting |
 
 ---
 
-## 8. Code added
+## 9. Code added
 
 | Path | Purpose | Tests |
 |---|---|---|
@@ -345,21 +398,25 @@ baseline and fails on the mutant.
 | `src/kg/impact.py`, `src/kg/git_diff.py`, `src/kg/check_impact.py` | Impact sets, diff ground truth, exit check 2.3 | `tests/test_impact.py`, `tests/test_impact_kg.py` |
 | `src/kg/test_select.py`, `src/harness/targeted.py`, `src/harness/mutate.py`, `src/harness/check_targeted.py` | Test selection, targeted runs, mutation, exit check 2.4 | `tests/test_targeted.py`, `tests/test_targeted_kg.py` |
 | `src/harness/resources/targeted-skips.gradle` | Disables style/doc tasks in targeted Gradle runs | — |
+| `src/verify/patch.py` | Patch model, safe apply, developer patch from git | `tests/test_verify_patch.py` |
+| `src/verify/stack.py`, `src/verify/check_stack.py` | Verification stack, exit check 3.1 | `tests/test_verify_stack.py` |
+| `scripts/export_demo.py` | Precomputed demo data | — |
+| `demo/index.html`, `demo/README.md` | Static demo page and Space config | — |
 
 ---
 
-## 9. Next — Week 3
+## 10. Next — Week 3b
 
 | Step | Deliverable | Exit check |
 |---|---|---|
-| 3.1 | Verification stack (M4): AST check → KG check → targeted tests → full build, one API returning per-check results | Developer patches pass every check on train instances |
-| 3.2 | Warm worktrees + Gradle daemon per project for fast repeated rewards | hibernate-orm reward < 60 s |
-| 3.3 | Planner / Editor / Verifier as prompted agents (no training), patch format | Agents produce applicable patches |
-| 3.4 | Baselines B1 (single agent) and B2 (prompt-only multi-agent) on train | First baseline numbers |
+| 3.5 | Warm worktrees + Gradle daemon per project for fast repeated rewards | hibernate-orm reward < 60 s |
+| 3.6 | Planner / Editor / Verifier as prompted agents (no training), patch format, batch export/import for Kaggle/Colab (D13) | Agents produce applicable patches |
+| 3.7 | Baselines B1 (single agent) and B2 (prompt-only multi-agent) on train | First baseline numbers |
+| 3.8 | Re-measure Code-KG resolution after the external-receiver and visibility fixes | Updated number in §6.2 |
 
 ---
 
-## 10. Reproduce
+## 11. Reproduce
 
 ```bash
 uv venv --python 3.12 && source .venv/bin/activate
