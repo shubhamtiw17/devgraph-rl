@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -148,12 +149,156 @@ def _receiver_type(m: Method, receiver: str | None) -> str | None:
     return m.locals.get(var)
 
 
+_OBJECT_METHODS = {"equals", "hashCode", "toString", "getClass", "clone", "finalize",
+                   "notify", "notifyAll", "wait"}
+_STRIP = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|//[^\n]*|/\*.*?\*/', re.S)
+
+
+def _type_decl(files: dict[str, JavaFile], fqn: str | None):
+    for jf in files.values():
+        for td in jf.types:
+            if td.fqn == fqn:
+                return td
+    return None
+
+
+def check_deps(inst, kg: CodeKG, imp: ImpactSet, before: dict[str, JavaFile],
+               after: dict[str, JavaFile], after_texts: dict[str, str | None]) -> Check:
+    if inst.type not in ("Move Method", "Move And Rename Method", "Extract And Move Method"):
+        return Check(True)
+    tgt = imp.target
+    src_cls = inst.methodNameBefore.rsplit("#", 1)[0]
+    T = tgt.target_class
+    if not T or T == src_cls:
+        return Check(True)
+    td_after = _type_decl(after, T)
+    if td_after is None:
+        return Check(True)
+    supers = kg.supertypes(T) if f"type:{T}" in kg.g else []
+    chain, cur = [td_after], T
+    while "." in cur:
+        cur = cur.rsplit(".", 1)[0]
+        enc = _type_decl(after, cur)
+        if enc is not None:
+            chain.append(enc)
+    for td in chain:
+        if td.superclass and not (kg.supertypes(td.fqn) if f"type:{td.fqn}" in kg.g else []):
+            return Check(True, [], {"skipped": f"{td.name} extends a class outside the repository"})
+    before_sigs = {m.signature for m in _methods(before, T)}
+    if inst.type == "Extract And Move Method":
+        moved = [m for m in _methods(after, T) if m.signature not in before_sigs]
+    else:
+        new_name = tgt.new_name or inst.methodNameBefore.rsplit("#", 1)[-1]
+        moved = [m for m in _methods(after, T, new_name) if m.signature not in before_sigs]
+    if not moved:
+        return Check(True)
+
+    reachable = {m.name for m in _methods(after, T)} | _OBJECT_METHODS
+    if td_after.kind == "enum":                 # implicit members of every enum
+        reachable |= {"name", "ordinal", "values", "valueOf", "compareTo", "getDeclaringClass"}
+    tfile = next((jf for jf in after.values() if any(td.fqn == T for td in jf.types)), None)
+    for imp_line in (tfile.imports if tfile else []):
+        if imp_line.startswith("static "):
+            last = imp_line.rsplit(".", 1)[-1]
+            if last == "*":                     # static wildcard: any name may be imported
+                return Check(True, [], {"skipped": "static wildcard import in target file"})
+            reachable.add(last)
+    outer = T
+    while "." in outer:                         # enclosing classes (inner-class access)
+        outer = outer.rsplit(".", 1)[0]
+        reachable |= {m.name for m in _methods(after, outer)} | \
+                     {kg.methods[n].name for n in kg.methods_in.get(outer, [])}
+    for s in supers:
+        reachable |= {kg.methods[n].name for n in kg.methods_in.get(s, [])}
+
+    td_src = _type_decl(before, src_cls)
+    src_fields = {n for _, n in (td_src.fields if td_src else [])}
+    tgt_fields = {n for _, n in td_after.fields}
+    reasons = []
+    for m in moved:
+        for c in m.calls:
+            if c.n_args < 0 or c.name == "<init>":
+                continue
+            if c.receiver in (None, "", "this") and c.name not in reachable:
+                reasons.append(f"moved {m.name} calls {c.name}(), which {T} cannot reach")
+        if td_after.superclass:                 # inherited fields unknown: skip field check
+            continue
+        text = after_texts.get(next((p for p, jf in after.items() if m in jf.methods), ""), None) or ""
+        body = "\n".join(text.splitlines()[m.start_line - 1:m.end_line])
+        body = _STRIP.sub(" ", body)
+        known = set(m.param_names) | set(m.locals) | tgt_fields
+        for f in sorted(src_fields - known):
+            if re.search(rf"(?<![\w.]){re.escape(f)}(?![\w(])", body):
+                reasons.append(f"moved {m.name} uses field {f} of {src_cls.rsplit('.', 1)[-1]}, "
+                               f"not available in {T.rsplit('.', 1)[-1]}")
+    reasons = list(dict.fromkeys(reasons))
+    return Check(not reasons, reasons[:5], {"moved": len(moved)})
+
+
+_TYPE_NAME = re.compile(r"(?<![\w.])([A-Z][A-Za-z0-9_]*)\b")
+_HEADER = re.compile(r"^\s*(?:package|import)\b[^\n]*$", re.M)
+_JAVA_LANG = {"System", "String", "Object", "Integer", "Long", "Short", "Byte", "Double", "Float",
+              "Boolean", "Character", "Number", "Math", "StrictMath", "Thread", "Runnable",
+              "Exception", "RuntimeException", "Error", "Throwable", "Class", "ClassLoader",
+              "Iterable", "Comparable", "CharSequence", "StringBuilder", "StringBuffer", "Enum",
+              "Record", "Void", "Override", "Deprecated", "SuppressWarnings", "FunctionalInterface",
+              "SafeVarargs", "AutoCloseable", "Cloneable", "Process", "Runtime", "Package", "Module"}
+
+
+def _names(text: str) -> set[str]:
+    body = _HEADER.sub(" ", _STRIP.sub(" ", text or "")) 
+    return set(_TYPE_NAME.findall(body))
+
+
+def _top_level_index(kg: CodeKG) -> dict[str, set[str]]:
+    idx: dict[str, set[str]] = {}
+    nested: set[str] = set()
+    for n, d in kg.g.nodes(data=True):
+        if d.get("kind") != "type":
+            continue
+        if any(e.get("rel") == "nests" for _, _, e in kg.g.in_edges(n, data=True)):
+            nested.add(n.rsplit(".", 1)[-1])
+            continue
+        fqn = n.removeprefix("type:")
+        idx.setdefault(fqn.rsplit(".", 1)[-1], set()).add(fqn)
+    for name in nested:
+        idx.pop(name, None)
+    return idx
+
+
+def check_imports(kg: CodeKG, before_texts: dict[str, str | None], after: dict[str, JavaFile],
+                  after_texts: dict[str, str | None]) -> Check:
+    idx = _top_level_index(kg)
+    reasons = []
+    for path, jf in after.items():
+        new_text = after_texts.get(path)
+        if new_text is None:
+            continue
+        new = _names(new_text) - _names(before_texts.get(path) or "")
+        declared = {td.name for td in jf.types}
+        exact = {i for i in jf.imports if not i.startswith("static ")}
+        wild = {i[:-2] for i in exact if i.endswith(".*")}
+        for name in sorted(new - declared - _JAVA_LANG):
+            cands = idx.get(name)
+            if not cands or name.isupper():     # PK, T, ID: type parameters or constants
+                continue
+            if any(i.rsplit(".", 1)[-1] == name for i in exact):
+                continue                        # imported by name (maybe a JDK/library class: Field)
+            if any(w for w in wild if not any(c.startswith(w + ".") for c in cands)):
+                continue                        # a non-repository wildcard import may supply it
+            ok = any(c.rsplit(".", 1)[0] == jf.package or c in exact or c.rsplit(".", 1)[0] in wild
+                     for c in cands)
+            if not ok:
+                reasons.append(f"{path.rsplit('/', 1)[-1]} uses {name} without importing it")
+    return Check(not reasons, reasons[:5])
+
+
 def check_kg(inst, kg: CodeKG, imp: ImpactSet, before: dict[str, JavaFile], after: dict[str, JavaFile]) -> Check:
     if inst.type not in REMOVES_FROM_SOURCE:
         return Check(True, detail={"callers_checked": 0})
     name = inst.methodNameBefore.rsplit("#", 1)[-1]
     src_cls = inst.methodNameBefore.rsplit("#", 1)[0]
-    if _methods(after, src_cls, name):          
+    if _methods(after, src_cls, name):                       # still there (overload kept): nothing dangles
         return Check(True, detail={"callers_checked": 0})
     target = imp.target.target_class or ""
     target_simple = target.rsplit(".", 1)[-1]
@@ -171,7 +316,7 @@ def check_kg(inst, kg: CodeKG, imp: ImpactSet, before: dict[str, JavaFile], afte
         cls, mname = meta["class_fqn"], meta["name"]
         b = _methods(before, cls, mname)
         a = _methods(after, cls, mname)
-        if not a:                           
+        if not a:                                            # caller itself removed/renamed: fine
             continue
         checked += 1
         if moved and target and (cls == target or cls.startswith(target + ".") or target.startswith(cls + ".")):
@@ -183,7 +328,7 @@ def check_kg(inst, kg: CodeKG, imp: ImpactSet, before: dict[str, JavaFile], afte
                 if c.name != name or calls_b[(c.receiver, c.n_args)] == 0:
                     continue
                 if moved and _simple(_receiver_type(m, c.receiver)) == target_simple:
-                    continue                       
+                    continue                               
                 stale += 1
         if stale and (not moved or role == "caller"):
             reasons.append(f"{meta['id']} still calls {name} as before ({stale}x)")
@@ -202,13 +347,15 @@ def _baseline(inst, wt: Path, sel, jdk: int) -> dict:
     return data
 
 
-def check_tests(inst, kg: CodeKG, wt: Path, nodes: list[str]) -> Check:
-    """New failures among the selected tests vs. the unpatched baseline. The baseline is
-    recorded by verify() before the patch is applied, and cached per task."""
+def check_tests(inst, kg: CodeKG, wt: Path, nodes: list[str], files: list[str] | None = None) -> Check:
     from src.harness.targeted import run_targeted
     sel = select_tests(kg, nodes)
     if not sel.tests:
-        return Check(True, ["no tests reach the method: compile-only tier"], {"tier": "compile-only"})
+        java = [f for f in (files or []) if f.endswith(".java")] or [inst.filePathBefore]
+        run = run_targeted(wt, sel, inst.projectName, inst.compileJDK or 17, compile_only=True, files=java)
+        return Check(run.ok, [] if run.ok else ["compile failed (compile-only tier)"],
+                     {"tier": "compile-only", "seconds": run.seconds,
+                      **({} if run.ok else {"log_tail": run.log_tail[-2000:]})})
     base_file = BASELINES / f"{inst.uniqueId}.json"
     if not base_file.exists():
         return Check(False, ["baseline missing"])
@@ -216,7 +363,7 @@ def check_tests(inst, kg: CodeKG, wt: Path, nodes: list[str]) -> Check:
     run = run_targeted(wt, sel, inst.projectName, inst.compileJDK or 17)
     if not run.ok:
         return Check(False, ["build or test run failed (compile error?)"],
-                     {"tier": "tests", "seconds": run.seconds, "log_tail": run.log_tail[-600:]})
+                     {"tier": "tests", "seconds": run.seconds, "log_tail": run.log_tail[-2000:]})
     new_fail = sorted(set(base["passed"]) & run.failed)
     return Check(not new_fail, [f"new failing test {t}" for t in new_fail[:5]],
                  {"tier": "tests", "selected": len(sel.tests), "seconds": run.seconds,
@@ -235,7 +382,7 @@ def verify(inst, kg: CodeKG, wt: Path, patch: Patch, run_tests: bool = True) -> 
             rel.add(kg.g.nodes[node]["file"])
         tc = tc.rsplit(".", 1)[0] if "." in tc else ""
     before_texts = {p: _read(wt, p) for p in rel}
-    if run_tests and nodes:                                 
+    if run_tests and nodes:
         sel = select_tests(kg, nodes)
         if sel.tests:
             _baseline(inst, wt, sel, inst.compileJDK or 17)
@@ -253,6 +400,8 @@ def verify(inst, kg: CodeKG, wt: Path, patch: Patch, run_tests: bool = True) -> 
         return rep
     rep.checks["ast"] = check_ast(inst, imp, before, after)
     rep.checks["kg"] = check_kg(inst, kg, imp, before, after)
-    if run_tests and rep.checks["ast"].ok and rep.checks["kg"].ok:
-        rep.checks["tests"] = check_tests(inst, kg, wt, nodes)
+    rep.checks["deps"] = check_deps(inst, kg, imp, before, after, after_texts)
+    rep.checks["imports"] = check_imports(kg, before_texts, after, after_texts)
+    if run_tests and all(rep.checks[k].ok for k in ("ast", "kg", "deps", "imports")):
+        rep.checks["tests"] = check_tests(inst, kg, wt, nodes, [p for p, c in patch.files.items() if c is not None])
     return rep

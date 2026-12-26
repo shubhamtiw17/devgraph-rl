@@ -30,8 +30,9 @@ def apply_patch(root: Path, patch: Patch) -> list[str]:
     return problems
 
 
-def developer_patch(repo: Path, before: str, after: str) -> Patch:
-    out = subprocess.run(["git", "diff", "--name-status", "--no-renames", before, after, "--", "*.java"],
+def developer_patch(repo: Path, before: str, after: str, java_only: bool = True) -> Patch:
+    spec = ["--", "*.java"] if java_only else []
+    out = subprocess.run(["git", "diff", "--name-status", "--no-renames", before, after, *spec],
                          cwd=repo, check=True, text=True, capture_output=True).stdout
     files: dict[str, str | None] = {}
     for line in out.splitlines():

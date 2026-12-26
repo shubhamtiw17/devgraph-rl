@@ -18,7 +18,7 @@ experiments, so results can be reproduced and defended in the paper. The researc
 | Week 1 — benchmark + build harness | ✅ Done |
 | Week 2 — Java parser, Code-KG, impact sets, targeted test rewards | ✅ Done |
 | Week 3a — verification stack + free public demo | ✅ Done |
-| Week 3b — warm worktrees, agents as prompts, baselines B1–B2 | ⏳ Next |
+| Week 3b — warm sandboxes, prompted agents, baselines B1 / B2 / B2-gated | ✅ Done (test tier running) |
 | Projects building at `before` and `after` | **17 / 17** |
 | Tests run per state | ~63,000 |
 | Known failing tests at the reference | 3 (junit5), identical at both states |
@@ -28,7 +28,8 @@ experiments, so results can be reproduced and defended in the paper. The researc
 | Targeted reward: mutant kill rate / speed-up / coverage | 82% / 5.8× median / 22 of 22 tasks |
 | Verification stack: developer patches pass / incomplete patches caught | 100% / 93.8% (32 train tasks) |
 | Commits with files outside the impact set (tangled) | 28 / 32 (88%) |
-| Public demo | [huggingface.co/spaces/shubham6969/graft-demo](https://huggingface.co/spaces/shubham6969/graft-demo) (static, 30 tasks) |
+| Static pass rate on 50 train tasks: B1 / B2 / B2-gated | 28% / 46% / 50% |
+| Public demo | Hugging Face Space `graft-demo` (static, 30 tasks) |
 
 ---
 
@@ -360,7 +361,95 @@ Exit check `python -m src.verify.check_stack` (static checks, 32 train tasks):
 
 ---
 
-## 8. Decisions that affect the experiments
+## 8. Week 3b — Warm sandboxes, prompted agents, first baselines (2026-12-22 → 12-26)
+
+### 8.1 Warm sandboxes (step 3.5) — `src/harness/warm.py`
+One worktree + long-lived container per (project, commit); reset with `git checkout -- . &&
+git clean -fd` inside the container; Gradle `--daemon`, Maven `-o` after the first run.
+
+| Check (`check_warm`, one train task per project) | Result |
+|---|---|
+| Results identical to the cold path | 10 / 10 |
+| Clean tree after reset | 10 / 10 |
+| Median warm reward (10 projects) | 24 s (cold ≈ 31 s) |
+| hibernate-orm | warm daemon recompiled hibernate-core in 20+ min after a one-line change; stays on the cold path (~5 min) |
+
+### 8.2 Prompted agents (step 3.6) — `src/agents/`
+* `prompts.py`: Code-KG context (source method, callers with call sites, target-class members
+  and its last 12 lines verbatim); Planner (JSON plan), Editor and Verifier (SEARCH/REPLACE
+  blocks), Single (B1). Blocks instead of whole files: target classes run to thousands of lines.
+* `pipeline.py`: resumable `TaskState` (JSON); static checks after every edit; modes
+  `single` (B1), `multi` (B2), `gated` (B2-gated: a Verifier ACCEPT is overridden while the
+  checks fail); at most 2 Verifier rounds.
+* `batch.py`: round-based export / import between the Mac and Kaggle (D13); `rescore`
+  re-applies stored answers after a parser fix without new model calls.
+* `scripts/generate_vllm.py`: vLLM on Kaggle 2×T4 (float16, tensor parallel 2), several
+  batches per model load (`--many`).
+* Model: Qwen/Qwen3-4B-Instruct-2507, temperature 0.2, max 4096 new tokens.
+
+Pilot findings that changed the prompts or parser (all on train tasks):
+
+| Pilot finding | Fix |
+|---|---|
+| 4 / 10 edits failed with SEARCH text not found in the target file: the model never saw its code | show the last 12 lines of the target class verbatim; SEARCH only from shown code |
+| 7 / 12 answers parsed as "no edit blocks": the model omits the path after SEARCH | path optional; resolve by content among the shown files; package-style paths mapped to files |
+| code written on the SEARCH line was read as a path | a SEARCH line that is not a path is search text |
+
+### 8.3 Baselines on 50 train tasks (step 3.7) — static checks
+Same 50 tasks for every system (round-robin over types and projects).
+
+| Refactoring type | n | B1 single | B2 multi | B2-gated |
+|---|---|---|---|---|
+| Extract Method | 9 | 7 | 9 | 9 |
+| Extract And Move Method | 9 | 2 | 3 | 4 |
+| Inline Method | 9 | 2 | 0 | 1 |
+| Move And Inline Method | 7 | 1 | 4 | 4 |
+| Move And Rename Method | 8 | 1 | 1 | 1 |
+| Move Method | 8 | 1 | 6 | 6 |
+| **All** | **50** | **14 (28%)** | **23 (46%)** | **25 (50%)** |
+
+Findings:
+1. Graph-informed multi-agent prompting gains +18 points over a single agent, mostly on Move
+   (1 → 6) and Move And Inline (1 → 4).
+2. The prompted Verifier rubber-stamps: in B2, 25 of 27 patches failing the static checks were
+   answered with ACCEPT.
+3. Forcing the Verifier (B2-gated) rescues only 2 of 27: the graph feedback is right, but the
+   untrained 4B model rarely turns it into a working fix — the motivation for RL training.
+4. Inline Method and Move And Rename Method stay at ≤ 1 / 9 in every system.
+5. Caveat: n = 50 gives a ±13-point 95% interval; B1 vs B2 is a large gap, B2 vs B2-gated is not
+   significant at this size. Final numbers come from the 348 test tasks.
+
+### 8.4 Test tier on statically passing patches (step 3.7b)
+`python -m src.agents.test_tier` runs the targeted tests (or a compile, when no test reaches the
+method) on every statically passing patch. A control (`--control`) runs the unpatched `before`
+state and the full developer patch on the same tasks.
+
+| Control result | Tasks | Meaning |
+|---|---|---|
+| checkstyle, javaparser | 4 | `before` and developer patch pass: the agent failures are real |
+| pmd | 5 of 6 | even `before` fails the targeted build (pmd-test misses jaxen in partial builds; pmd-apex needs a snapshot dependency no longer served) |
+
+Results on the 36 non-pmd tasks (D20):
+
+| | B1 single | B2 multi | B2-gated |
+|---|---|---|---|
+| Static pass | 12 (33%) | 15 (42%) | 17 (47%) |
+| Tests / compile pass | 10 (28%) | 11 (31%) | 12 (33%) |
+
+Finding: static checks overstate success for moves. Every non-pmd Move Method that passed the
+static checks failed to compile: the moved body still used helpers or fields of the old class.
+The graph check only looked at calls TO the moved method. Fix: `check_deps` (8.5).
+
+### 8.5 Dependency check — `check_deps` in `src/verify/stack.py`
+For methods that arrive in the target class (Move, Move And Rename, Extract And Move):
+unqualified calls must name a method of the target class, an enclosing class, an in-repo
+supertype or java.lang.Object; bare identifiers naming a field of the source class must be a
+field of the target (or a parameter / local). Skipped when the target's superclass is outside
+the repository (inherited members unknown). Runs before the test tier; no compile needed.
+
+---
+
+## 9. Decisions that affect the experiments
 
 | # | Decision | Reason |
 |---|---|---|
@@ -379,10 +468,15 @@ Exit check `python -m src.verify.check_stack` (static checks, 32 train tasks):
 | D13 | Round-based RL: the Mac is the environment and reward server; Kaggle/Colab notebooks run generation and training in batches | Free GPUs have no Docker, so rewards cannot run there |
 | D14 | Verification judges behaviour (AST + graph + tests), never similarity to the developer diff | 88% of developer commits are tangled |
 | D15 | The public demo shows train tasks only, with precomputed results | Keeps the test split unseen; free static hosting |
+| D16 | hibernate-orm rewards use the cold path; fewer RL rollouts there | Warm daemon recompile took 20+ min |
+| D17 | Warm sandboxes for the other train projects; tests run only after the static checks pass; up to 3 sandboxes in parallel | Same results as cold, median 24 s; keeps the reward budget workable |
+| D18 | Agents edit with SEARCH/REPLACE blocks, applied by us into whole-file patches | Fits 4–8B context limits; verification stack unchanged |
+| D20 | pmd tasks are scored on static checks only; test-tier numbers exclude pmd | Targeted builds of pmd fail even unpatched at these commits (partial-build dependency gap, dead snapshot repository); pmd is a train project, the test split is unaffected |
+| D19 | Baselines: B1 single agent, B2 multi-agent, B2-gated (checks override a false ACCEPT); same tasks, model, temperature | Separates the value of agent roles, graph gating, and later RL |
 
 ---
 
-## 9. Code added
+## 10. Code added
 
 | Path | Purpose | Tests |
 |---|---|---|
@@ -402,21 +496,24 @@ Exit check `python -m src.verify.check_stack` (static checks, 32 train tasks):
 | `src/verify/stack.py`, `src/verify/check_stack.py` | Verification stack, exit check 3.1 | `tests/test_verify_stack.py` |
 | `scripts/export_demo.py` | Precomputed demo data | — |
 | `demo/index.html`, `demo/README.md` | Static demo page and Space config | — |
+| `src/harness/warm.py`, `src/harness/check_warm.py` | Warm sandboxes and their exit check | `tests/test_warm.py` |
+| `src/agents/prompts.py`, `pipeline.py`, `batch.py`, `test_tier.py` | Prompted agents, batch rounds, test tier | `tests/test_agents_*.py` |
+| `scripts/generate_vllm.py` | Generation on Kaggle/Colab | — |
 
 ---
 
-## 10. Next — Week 3b
+## 11. Next — Week 4
 
 | Step | Deliverable | Exit check |
 |---|---|---|
-| 3.5 | Warm worktrees + Gradle daemon per project for fast repeated rewards | hibernate-orm reward < 60 s |
-| 3.6 | Planner / Editor / Verifier as prompted agents (no training), patch format, batch export/import for Kaggle/Colab (D13) | Agents produce applicable patches |
-| 3.7 | Baselines B1 (single agent) and B2 (prompt-only multi-agent) on train | First baseline numbers |
+| 3.7b | Test tier on the statically passing baseline patches | Test pass rate per baseline in §8.3 |
 | 3.8 | Re-measure Code-KG resolution after the external-receiver and visibility fixes | Updated number in §6.2 |
+| 4.1 | RL setup: multi-agent GRPO with the static reward, round-based on Kaggle (D13) | First training round improves train static pass rate |
+| 4.2 | GCCA: graph-counterfactual credit per agent | Credit assigned per agent in logs |
 
 ---
 
-## 11. Reproduce
+## 12. Reproduce
 
 ```bash
 uv venv --python 3.12 && source .venv/bin/activate
