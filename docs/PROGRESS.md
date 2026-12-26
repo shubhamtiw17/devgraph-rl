@@ -18,7 +18,7 @@ experiments, so results can be reproduced and defended in the paper. The researc
 | Week 1 — benchmark + build harness | ✅ Done |
 | Week 2 — Java parser, Code-KG, impact sets, targeted test rewards | ✅ Done |
 | Week 3a — verification stack + free public demo | ✅ Done |
-| Week 3b — warm sandboxes, prompted agents, baselines B1 / B2 / B2-gated | ✅ Done (test tier running) |
+| Week 3b — warm sandboxes, prompted agents, baselines B1 / B2 / B2-gated, deps/import checks | ✅ Done |
 | Projects building at `before` and `after` | **17 / 17** |
 | Tests run per state | ~63,000 |
 | Known failing tests at the reference | 3 (junit5), identical at both states |
@@ -28,7 +28,7 @@ experiments, so results can be reproduced and defended in the paper. The researc
 | Targeted reward: mutant kill rate / speed-up / coverage | 82% / 5.8× median / 22 of 22 tasks |
 | Verification stack: developer patches pass / incomplete patches caught | 100% / 93.8% (32 train tasks) |
 | Commits with files outside the impact set (tangled) | 28 / 32 (88%) |
-| Static pass rate on 50 train tasks: B1 / B2 / B2-gated | 28% / 46% / 50% |
+| Test pass rate on 50 train tasks: B1 / B2 / B2-gated | 22% / 26% / 28% (non-pmd: 28% / 31% / 33%) |
 | Public demo | Hugging Face Space `graft-demo` (static, 30 tasks) |
 
 ---
@@ -438,14 +438,52 @@ Results on the 36 non-pmd tasks (D20):
 
 Finding: static checks overstate success for moves. Every non-pmd Move Method that passed the
 static checks failed to compile: the moved body still used helpers or fields of the old class.
-The graph check only looked at calls TO the moved method. Fix: `check_deps` (8.5).
+The graph check only looked at calls TO the moved method. Fix: `check_deps` and
+`check_imports` (8.5).
 
-### 8.5 Dependency check — `check_deps` in `src/verify/stack.py`
-For methods that arrive in the target class (Move, Move And Rename, Extract And Move):
-unqualified calls must name a method of the target class, an enclosing class, an in-repo
-supertype or java.lang.Object; bare identifiers naming a field of the source class must be a
-field of the target (or a parameter / local). Skipped when the target's superclass is outside
-the repository (inherited members unknown). Runs before the test tier; no compile needed.
+### 8.5 Dependency and import checks — `src/verify/stack.py`
+Driven by the compiler errors of the failing moves (an old-class helper still called; a caller
+writing `CheckUtil.x()` without `import ...CheckUtil`; a moved body using `FullIdent` unimported):
+
+| Check | Rule | Leniency (each added after a false alarm on a developer patch) |
+|---|---|---|
+| `deps` | For methods that arrive in the target (Move, Move And Rename, Extract And Move): unqualified calls must reach a method of the target, an enclosing class, an in-repo supertype or `Object`; bare names of source-class fields must be target fields, parameters or locals | skipped when the target or an enclosing class extends a class outside the repository (guava: JUnit `TestCase`); enum built-ins (`name()`); static imports |
+| `imports` | In every patched file, repository class names that are new in the file must be declared, in the same package, or imported | ignores import lines, `java.lang` names, qualified names (`Map.Entry`), all-caps names (type parameters), names also used by a nested type, names a foreign wildcard or a same-name import could supply |
+
+Exit check after both: developer patches 100% (32/32), incomplete patches caught 93.8%.
+
+### 8.6 Final baseline table (50 train tasks, Qwen3-4B, temperature 0.2)
+Static = parse + AST + graph + deps + imports. Tests = targeted tests, or a compile when no test
+reaches the method, on the statically passing patches.
+
+All 50 tasks:
+
+| | B1 single | B2 multi | B2-gated |
+|---|---|---|---|
+| Static pass | 13 (26%) | 19 (38%) | 21 (42%) |
+| Tests / compile pass | 11 (22%) | 13 (26%) | 14 (28%) |
+
+36 non-pmd tasks (D20; pmd targeted builds fail even unpatched):
+
+| | B1 single | B2 multi | B2-gated |
+|---|---|---|---|
+| Static pass | 11 (31%) | 12 (33%) | 14 (39%) |
+| Tests / compile pass | 10 (28%) | 11 (31%) | 12 (33%) |
+| Static pass but tests fail | 1 | 1 | 2 |
+
+Per type (B2, all tasks): Extract Method 8/9, Extract And Move 3/9, Move And Inline 2/7,
+Inline 0/9, Move And Rename 0/8, Move Method 0/8 pass the tests.
+
+Conclusions:
+1. With the stricter checks the static score is a reliable proxy for the test tier outside pmd
+   (1–2 disagreements per run, all compile errors in javaparser moves: an `@Override` that no
+   longer overrides, an undefined variable). It is a usable compile-free RL reward.
+2. Graph-informed multi-agent prompting gives a small gain over a single agent (+1 to +2 tasks
+   on tests, not significant at n = 36); its large static gain came mostly from moves that did
+   not compile.
+3. Prompted 4B agents solve within-file refactorings (Extract) and fail cross-class ones
+   (Move, Inline, Move And Rename: 0 test passes). The Verifier rubber-stamps (25 of 27 failing
+   B2 patches ACCEPTed) and, when forced, rarely repairs (2 of 27). Training is needed: week 4.
 
 ---
 
@@ -506,7 +544,6 @@ the repository (inherited members unknown). Runs before the test tier; no compil
 
 | Step | Deliverable | Exit check |
 |---|---|---|
-| 3.7b | Test tier on the statically passing baseline patches | Test pass rate per baseline in §8.3 |
 | 3.8 | Re-measure Code-KG resolution after the external-receiver and visibility fixes | Updated number in §6.2 |
 | 4.1 | RL setup: multi-agent GRPO with the static reward, round-based on Kaggle (D13) | First training round improves train static pass rate |
 | 4.2 | GCCA: graph-counterfactual credit per agent | Credit assigned per agent in logs |
