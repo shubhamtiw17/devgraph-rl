@@ -15,6 +15,7 @@ from src.verify.stack import verify
 OUT = Path("data/stack_check.jsonl")
 TARGET_POS, TARGET_NEG = 0.90, 0.90
 
+
 def _run(inst, kg, repo, commit, patch, tests: bool, tag: str):
     wt = make_worktree(repo, commit, WORK / f"vs-{tag}-{inst.uniqueId[:36]}")
     try:
@@ -34,6 +35,7 @@ def evaluate(inst, tests: bool) -> dict:
     row.update({"pos_passed": pos.passed, "pos_fail": pos.first_failure, "pos": pos.to_dict()})
     imp = predict_impact(kg, inst)
     row["tangled_files"] = sum(p not in imp.files for p in patch.files)
+    # negative: leave out a file the refactoring needs
     src_file = inst.filePathBefore
     caller_files = sorted({kg.g.nodes[n]["file"] for n, r in imp.methods.items()
                            if r in ("caller", "target-caller")} & set(patch.files) - {src_file})
@@ -50,22 +52,29 @@ def evaluate(inst, tests: bool) -> dict:
                 "neg": neg.to_dict()})
     return row
 
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--per-project", type=int, default=3)
     ap.add_argument("--tests", action="store_true")
     ap.add_argument("--project")
+    ap.add_argument("--split", choices=["train", "test"], default="train",
+                    help="test = held-out check of the verifier on unseen developer patches (step 4.0); "
+                         "run it once and do not tune rules on what it shows")
     a = ap.parse_args()
+    global OUT
+    if a.split == "test":
+        OUT = Path("data/stack_check_test.jsonl")
     by_proj = defaultdict(list)
     for i in sorted(load(), key=lambda x: x.uniqueId):
-        if i.split == "train":
+        if i.split == a.split:
             by_proj[i.projectName].append(i)
     rows = []
     for proj in sorted(by_proj):
         if a.project and proj != a.project:
             continue
         seen, picked = set(), []
-        for i in by_proj[proj]:  
+        for i in by_proj[proj]:
             if i.type not in seen:
                 picked.append(i)
                 seen.add(i.type)
