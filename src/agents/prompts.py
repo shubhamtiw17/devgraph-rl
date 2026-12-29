@@ -53,13 +53,74 @@ def _outline(kg: CodeKG, cls: str | None) -> str:
     return "\n".join(rows)
 
 
-def build_context(kg: CodeKG, imp: ImpactSet, root: Path, task_type: str, description: str) -> Context:
+def _remap_to_tree(root: Path, rel: str, anchor: str | None, cache: dict) -> str:
+    if not anchor or not rel:
+        return rel
+    key = Path(rel).name
+    if key not in cache:
+        cache[key] = [str(q.relative_to(root)) for q in root.rglob(key)
+                      if "/build/" not in str(q) and "/target/" not in str(q)]
+    same = [c for c in cache[key] if _suffix_eq(c, rel)]
+    if len(same) <= 1:
+        return rel
+    def shared(a: str, b: str) -> int:
+        n = 0
+        for x, y in zip(a.split("/"), b.split("/")):
+            if x != y:
+                break
+            n += 1
+        return n
+    return max(same, key=lambda c: (shared(c, anchor), c == rel))
+
+
+def _suffix_eq(a: str, b: str) -> bool:
+    """Same file in another tree: the last path parts agree from the source root on
+    (`.../java/com/x/A.java` or `.../test/com/x/A.java`)."""
+    pa, pb = a.split("/"), b.split("/")
+    for k in range(min(len(pa), len(pb)), 2, -1):
+        if pa[-k:] == pb[-k:]:
+            return k >= 4
+    return False
+
+
+def _locate(root: Path, rel: str, cls: str | None, name: str | None, params: list | None = None):
+    from src.kg.java_parser import parse_java
+    try:
+        jf = parse_java((root / rel).read_text(errors="replace"), rel)
+    except OSError:
+        return None
+    if name is None:
+        td = next((x for x in jf.types if x.fqn == cls), None)
+        return (td.start_line, td.end_line) if td else None
+    ms = [m for m in jf.methods if m.class_fqn == cls and m.name == name]
+    if params is not None:
+        ms = [m for m in ms if m.params == params] or ms
+    return (ms[0].start_line, ms[0].end_line) if ms else None
+
+
+def build_context(kg: CodeKG, imp: ImpactSet, root: Path, task_type: str, description: str,
+                  anchor: str | None = None) -> Context:
+    """`anchor` = the task's own file (filePathBefore). In repositories with duplicate source
+    trees every shown file is mapped to the copy nearest it, and line ranges are re-located
+    in that copy (the two copies are not identical line for line)."""
     ctx = Context(task_type, " ".join(description.split()))
+    cache: dict = {}
+    remap = lambda f: _remap_to_tree(root, f, anchor, cache)
+    src_names = set()
     for n in imp.source_nodes:
         d = kg.g.nodes[n]
-        lines = _lines(root, d["file"])[d["start"] - 1:d["end"]]
+        m = kg.methods.get(n)
+        f = remap(d["file"])
+        start, end = d["start"], d["end"]
+        if f != d["file"] and m is not None:
+            loc = _locate(root, f, m.class_fqn, m.name, m.params)
+            if loc:
+                start, end = loc
+        if m is not None:
+            src_names.add(m.name)
+        lines = _lines(root, f)[start - 1:end]
         cut = len(lines) > MAX_SOURCE_LINES
-        ctx.source.append(Snippet(d["file"], d["start"], "\n".join(lines[:MAX_SOURCE_LINES]) +
+        ctx.source.append(Snippet(f, start, "\n".join(lines[:MAX_SOURCE_LINES]) +
                                   ("\n    // ... (cut)" if cut else ""), d.get("id", n)))
     sources = set(imp.source_nodes)
     shown = 0
@@ -71,15 +132,29 @@ def build_context(kg: CodeKG, imp: ImpactSet, root: Path, task_type: str, descri
                              if t in sources and e.get("rel") == "calls" and e.get("line")})
         if not call_lines:
             continue
-        lines = _lines(root, d["file"])
+        f = remap(d["file"])
+        lines = _lines(root, f)
+        if f != d["file"]:
+            m = kg.methods.get(n)
+            loc = _locate(root, f, m.class_fqn, m.name, m.params) if m else None
+            if not loc:
+                continue
+            hits = [i + 1 for i in range(loc[0] - 1, min(loc[1], len(lines)))
+                    if any(re.search(rf"\b{re.escape(s)}\s*\(", lines[i]) for s in src_names)]
+            if not hits:
+                continue
+            call_lines = hits
         lo = max(1, call_lines[0] - WINDOW)
         hi = min(len(lines), call_lines[-1] + WINDOW)
-        ctx.callers.append(Snippet(d["file"], lo, "\n".join(lines[lo - 1:hi]), f"{d.get('id', n)} ({role})"))
+        ctx.callers.append(Snippet(f, lo, "\n".join(lines[lo - 1:hi]), f"{d.get('id', n)} ({role})"))
         shown += 1
     tnode = f"type:{imp.target.target_class}"
-    ctx.target_file = kg.g.nodes[tnode]["file"] if tnode in kg.g else None
+    ctx.target_file = remap(kg.g.nodes[tnode]["file"]) if tnode in kg.g else None
     if ctx.target_file and imp.target.target_class != imp.target.source_class:
         end = kg.g.nodes[tnode]["end"]
+        if ctx.target_file != kg.g.nodes[tnode]["file"]:
+            loc = _locate(root, ctx.target_file, imp.target.target_class, None)
+            end = loc[1] if loc else end
         lines = _lines(root, ctx.target_file)
         lo = max(1, end - TAIL_LINES + 1)
         ctx.target_tail = Snippet(ctx.target_file, lo, "\n".join(lines[lo - 1:end]),
@@ -193,7 +268,6 @@ Otherwise answer with corrected edit blocks only (same format as the proposal), 
 
 
 def single_prompt(ctx: Context) -> str:
-    """Baseline B1: one agent, same information, plans and edits in one go."""
     return f"""Perform this Java refactoring.
 
 Task: {ctx.task_type}
@@ -210,7 +284,6 @@ Target class{f' ({ctx.target_file})' if ctx.target_file else ''} members:
 {ctx.target_outline or '(same class as the source, or not yet existing)'}{_tail(ctx)}
 
 {EDIT_FORMAT}"""
-
 
 @dataclass
 class Edit:

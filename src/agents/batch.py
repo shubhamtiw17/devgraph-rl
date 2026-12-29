@@ -93,7 +93,8 @@ def cmd_export(a) -> None:
         try:
             kg = kg_for(inst, "before")
             with _Worktree(inst) as wt:
-                ctx = build_context(kg, predict_impact(kg, inst), wt, inst.type, inst.description)
+                ctx = build_context(kg, predict_impact(kg, inst), wt, inst.type, inst.description,
+                                    anchor=inst.filePathBefore)
             states[inst.uniqueId] = start(inst.uniqueId, ctx, a.mode)
             print(f"new  {inst.projectName:18s} {inst.type}", flush=True)
         except Exception as e:
@@ -151,7 +152,7 @@ def cmd_rescore(a) -> None:
               f"{(s.failures or [''])[0][:90]}", flush=True)
         save_states(a.run, states)
     for old in sorted(_dir(a.run).glob("batch_*.jsonl"), key=lambda p: p.stat().st_mtime)[-1:]:
-        old.unlink()
+        old.unlink()                                    # the last batch was built from old results
     out = write_batch(a.run, states)
     print(f"\nnext batch: {out}")
 

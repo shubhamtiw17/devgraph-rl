@@ -19,6 +19,7 @@ experiments, so results can be reproduced and defended in the paper. The researc
 | Week 2 — Java parser, Code-KG, impact sets, targeted test rewards | ✅ Done |
 | Week 3a — verification stack + free public demo | ✅ Done |
 | Week 3b — warm sandboxes, prompted agents, baselines B1 / B2 / B2-gated, deps/import checks | ✅ Done |
+| Week 4 — sub-goal reward, RFT warm start, GRPO rounds 3–5, GCCA implemented | ✅ Done (GCCA training: week 5) |
 | Projects building at `before` and `after` | **17 / 17** |
 | Tests run per state | ~63,000 |
 | Known failing tests at the reference | 3 (junit5), identical at both states |
@@ -29,6 +30,9 @@ experiments, so results can be reproduced and defended in the paper. The researc
 | Verification stack: developer patches pass / incomplete patches caught | 100% / 93.8% (32 train tasks) |
 | Commits with files outside the impact set (tangled) | 28 / 32 (88%) |
 | Test pass rate on 50 train tasks: B1 / B2 / B2-gated | 22% / 26% / 28% (non-pmd: 28% / 31% / 33%) |
+| Verifier on the held-out test split: developer patches pass / incomplete caught | 100% / 98.9% (89 tasks) |
+| Held-out pass@1 (50 eval tasks, G = 8): base / RFT / GRPO r5 | 26.5% / 30.8% / **33.2%** |
+| Learning signal, round 3: GRPO groups / + GCCA-only groups | 19 / +12 of 64 |
 | Public demo | Hugging Face Space `graft-demo` (static, 30 tasks) |
 
 ---
@@ -487,6 +491,87 @@ Conclusions:
 
 ---
 
+## 8a. Week 4 — Held-out check, warm starts, GRPO and GCCA (2026-12-27 → 12-30)
+
+### 8a.1 Verifier on the held-out test split (step 4.0)
+89 test instances (1 git error). Developer patches pass 100% (89/89); incomplete patches are
+caught 98.9%. Measured once, no rule changed afterwards (D21).
+
+### 8a.2 Single-agent GRPO, binary reward (steps 4.1–4.2)
+`src/rl/rollouts.py` exports a round (64 train tasks, 75% cross-class, ≤25% per project; the 50
+baseline tasks are excluded as the evaluation set); Kaggle samples G = 8 at temperature 0.8;
+`src/rl/score.py` scores on the Mac. Round 1 (Qwen3-4B base): pass@1 15.2%, but only **4/64
+groups with reward spread**. Diagnosis: (a) a context bug, the code graph merges duplicate trees
+(guava `android/` vs main), so agents were shown the wrong copy, fixed in `build_context`
+(anchor remap); (b) a genuine failure, the untrained model treats **Move as Copy** (adds the method
+to the target, never removes it from the source).
+
+### 8a.3 Graph sub-goal reward (D22, part C)
+Reward = 1.0 for a full pass, else 0.2 × (sub-goals met / sub-goals), sub-goals from the graph:
+removed from source, present in target, callers updated, dependencies, imports (move types);
+new method exists, source calls it (extract types); no call left in target (inline types).
+Same round 1 samples: groups with spread **4 → 18 / 64**. Guava moves score 0.16 = 4/5 sub-goals:
+everything except "removed from source", confirming Move-as-Copy at scale.
+
+### 8a.4 Warm start: developer-patch SFT collapses, RFT works (D23)
+| Warm start | Data | pass@1 on round-1 tasks | Note |
+|---|---|---|---|
+| none (base) | – | 15.2% | |
+| SFT run 1 | 269 developer / minimal patches | 1.0% | val loss 0.72 → 0.30; 414/512 answers had SEARCH text found nowhere |
+| SFT run 2 | 134, all SEARCH lines visible in the prompt | 2.3% | answers collapsed into empty blocks with repeated markers |
+| **RFT** | 95 of the base model's own answers that pass every check | see 8a.5 | val loss 0.030 → 0.008 |
+
+Teacher-forced validation loss did not detect the collapse; only scored generation did. Targets
+written in a foreign style (developer diffs; minimal patches built by `src/rl/minimal.py`) broke
+the base model's edit format; the model's own verified answers did not.
+
+### 8a.5 Held-out evaluation: 50 baseline tasks, G = 8, temperature 0.8, sub-goal scorer
+| Type | Tasks | Base (r900) | RFT (r901) | **GRPO r5 (r902)** |
+|---|---|---|---|---|
+| Extract Method | 9 | 84.7% | 94.4% | **98.6%** |
+| Extract And Move Method | 9 | 18.1% | 22.2% | **31.9%** |
+| Inline Method | 9 | 22.2% | 31.9% | 31.9% |
+| Move And Inline Method | 7 | 14.3% | 14.3% | 14.3% |
+| Move And Rename Method | 8 | 12.5% | 12.5% | 12.5% |
+| Move Method | 8 | 0% | 0% | 0% |
+| **All, pass@1** | 50 | **26.5%** | **30.8%** | **33.2%** |
+| pass@8 | | 14/50 | 17/50 | 17/50 |
+
+Base → GRPO r5 per task: 5 better, 0 worse (two-sided sign test p ≈ 0.06; not yet significant at
+n = 50). Move and Move And Rename do not improve: Move sub-goals "imports" 37%, "callers updated"
+61%; Move And Rename "present in target" 20%.
+
+GRPO rounds 3–5 (`scripts/grpo_step.py`, from the RFT adapter, sub-goal reward): samples used
+140 / 161 / 192, clip fraction ≤ 0.4%, KL per token 0.11 / 0.015 / 0.10 (round 3's value is one
+outlier batch), `apply` + `blocks` failures stable at ~20% of samples (no format drift).
+
+### 8a.6 GCCA: graph-counterfactual credit, first measurement (no training yet)
+`src/rl/gcca.py`: credit for edit block i = R(answer) − R(answer without block i), with the same
+graph-verified reward; the counterfactual is one static check on the Mac, no extra rollouts.
+Rescoring round 3 (RFT samples):
+
+| Learning signal | Groups of 64 |
+|---|---|
+| GRPO: groups with reward spread | 19 |
+| additional groups only GCCA can learn from (uniform reward, blocks differ) | **+12** |
+| total with GCCA | **31 (+63%)** |
+
+140/512 samples carry block-level credit.
+
+### 8a.7 Issues found and fixed in week 4
+- Duplicate source trees in the graph (guava `android/`): agent context showed the wrong copy.
+- Developer patches of multi-refactoring commits (one guava commit moved 7 methods): the same
+  answer for several tasks; skipped as "same answer as another task".
+- Kaggle library drift: `warmup_ratio` removed (transformers 5), DataParallel refused by
+  SFTTrainer (one GPU pinned), fp32 logits OOM at 4,096 tokens (max length 3,072), old torchao
+  breaks peft (uninstalled), `apply_chat_template(tokenize=True)` returns a BatchEncoding
+  (the "dropped as too long" count was wrong in the SFT runs; the training itself was correct).
+- Operational: a re-used rewards file updated the same data twice (KL 0.11 → 0.98; discarded and
+  redone); a terminated session lost an adapter (recreated from the same inputs, same loss).
+  Long Kaggle updates now run with Save & Run All; notebook cells assert the right files first.
+
+---
+
 ## 9. Decisions that affect the experiments
 
 | # | Decision | Reason |
@@ -511,6 +596,12 @@ Conclusions:
 | D18 | Agents edit with SEARCH/REPLACE blocks, applied by us into whole-file patches | Fits 4–8B context limits; verification stack unchanged |
 | D20 | pmd tasks are scored on static checks only; test-tier numbers exclude pmd | Targeted builds of pmd fail even unpatched at these commits (partial-build dependency gap, dead snapshot repository); pmd is a train project, the test split is unaffected |
 | D19 | Baselines: B1 single agent, B2 multi-agent, B2-gated (checks override a false ACCEPT); same tasks, model, temperature | Separates the value of agent roles, graph gating, and later RL |
+| D21 | Held-out verifier precision measured once on the test split (100% developer patches, 98.9% incomplete caught); no rule changes afterwards | Keeps the test split honest |
+| D22 | RL reward = 1.0 for a full static pass, else 0.2 × graph sub-goals met; a full pass always dominates | Binary reward left 4/64 groups with signal; partial credit is bounded so it cannot be gamed into a win |
+| D23 | Warm start by RFT (the model's own verified answers), not by developer-patch SFT; developer-patch SFT reported as baseline B4 (negative) | SFT collapsed the edit format twice; RFT generalised (+4.3 points held-out) |
+| D24 | Evaluation = the 50 baseline tasks (never trained on), G = 8, temperature 0.8, sub-goal scorer; pass@1 and pass@8 | Same tasks and scorer for every model; generalisation, not memory |
+| D25 | GRPO and GCCA runs are matched: same RFT start, same round prompts, same number of rounds, same hyper-parameters | The only difference is credit assignment |
+| D26 | GCCA counterfactual = leave-one-block-out under the same verifier reward; λ = 0.5, scale floor 0.05; single-block answers get no block credit | No extra rollouts; bounded advantages in groups without spread |
 
 ---
 
@@ -536,17 +627,28 @@ Conclusions:
 | `demo/index.html`, `demo/README.md` | Static demo page and Space config | — |
 | `src/harness/warm.py`, `src/harness/check_warm.py` | Warm sandboxes and their exit check | `tests/test_warm.py` |
 | `src/agents/prompts.py`, `pipeline.py`, `batch.py`, `test_tier.py` | Prompted agents, batch rounds, test tier | `tests/test_agents_*.py` |
-| `scripts/generate_vllm.py` | Generation on Kaggle/Colab | — |
+| `scripts/generate_vllm.py` | Generation on Kaggle/Colab (`--n`, `--lora`) | — |
+| `src/rl/rollouts.py`, `src/rl/eval_prompts.py` | Round and evaluation prompt export | — |
+| `src/rl/score.py` | Mac scorer: binary / sub-goal reward, group advantages, `--gcca` | `tests/test_rl_score.py` |
+| `src/rl/gcca.py` | Graph-counterfactual block credit | `tests/test_rl_gcca.py` |
+| `src/rl/sft_data.py`, `src/rl/minimal.py`, `src/rl/sft_pack.py` | Developer / minimal-patch SFT data (baseline B4) | `tests/test_rl_sft_data.py`, `tests/test_rl_minimal.py` |
+| `src/rl/rft_pack.py` | RFT data from verified own answers | `tests/test_rl_rft_pack.py` |
+| `scripts/sft_lora.py`, `scripts/grpo_step.py` | Kaggle LoRA SFT/RFT; offline GRPO / GCCA update | `tests/test_rl_gcca.py` (token advantages) |
+| `kaggle/graft_eval_base_vs_rft.ipynb` | Kaggle evaluation notebook with file checks | — |
 
 ---
 
-## 11. Next — Week 4
+## 11. Next — Week 5 (after the Kaggle GPU quota resets)
 
 | Step | Deliverable | Exit check |
 |---|---|---|
-| 3.8 | Re-measure Code-KG resolution after the external-receiver and visibility fixes | Updated number in §6.2 |
-| 4.1 | RL setup: multi-agent GRPO with the static reward, round-based on Kaggle (D13) | First training round improves train static pass rate |
-| 4.2 | GCCA: graph-counterfactual credit per agent | Credit assigned per agent in logs |
+| 5.1 | GCCA round 3: update from the RFT adapter with `data/rl/round_003/rewards_gcca.jsonl` (same samples as GRPO r3) | `step_stats.json` shows `"mode": "gcca"` |
+| 5.2 | GCCA rounds 4–5 on the same prompts as GRPO r4–r5 (folders `round_014`, `round_015`) | Format stable (`apply` + `blocks` ≤ 25%) |
+| 5.3 | Held-out eval of GCCA r5 (round 903) | Compare with GRPO r5 = 33.2% (per-task sign test) |
+| 5.4 | If useful: rounds 6–8 for both runs; Move-specific analysis (imports, callers) | Eval after round 8 |
+| 5.5 | Re-measure Code-KG resolution (old step 3.8) | Updated number in §6.2 |
+
+Weekly GPU budget: ~1.5 h per round (generation + update), ~15 min per evaluation; Kaggle gives 30 h.
 
 ---
 
@@ -565,4 +667,9 @@ python -m src.kg.check_parser
 python -m src.kg.check_kg --per-project 5
 python -m src.kg.check_impact
 python -m src.harness.check_targeted
+# week 4 (one RL round; GPU steps on Kaggle, see §8a)
+python -m src.rl.rollouts --round R --tasks 64
+python -m src.rl.score --round R --rollouts rollouts_R.jsonl --reward subgoal [--gcca]
+python -m src.rl.rft_pack --rounds 1 2
+python -m src.rl.eval_prompts --round 900
 ```

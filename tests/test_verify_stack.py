@@ -240,3 +240,21 @@ def test_imports_flags_new_unimported_repo_type(tmp_path):
              "src/main/java/r/Calc.java": c_after, "src/main/java/q/U.java": u_no_import}
     rep = verify(inst, kg, wt, Patch(dict(patch)), run_tests=False)
     assert not rep.checks["imports"].ok and "U.java uses Calc" in rep.checks["imports"].reasons[0]
+
+
+# ---- week 4: graph sub-goals (reward C) ------------------------------------------------
+def test_subgoals_move_as_copy():
+    """Round-1 failure mode: method added to the target but not removed from the source."""
+    from types import SimpleNamespace as NS
+    from src.kg.java_parser import parse_java
+    from src.verify.stack import Check, Report, subgoals
+    before = {"A.java": parse_java("package p; class A { void f() {} } class B { }", "A.java")}
+    copy = {"A.java": parse_java("package p; class A { void f() {} } class B { void f() {} }", "A.java")}
+    moved = {"A.java": parse_java("package p; class A { } class B { void f() {} }", "A.java")}
+    inst = NS(type="Move Method", methodNameBefore="p.A#f")
+    imp = NS(target=NS(target_class="p.B", target_method=None, new_name=None))
+    rep = Report({k: Check(True) for k in ("kg", "deps", "imports")})
+    g_copy, g_moved = dict(subgoals(inst, imp, before, copy, rep)), dict(subgoals(inst, imp, before, moved, rep))
+    assert g_copy["present in target"] and not g_copy["removed from source"]
+    assert all(g_moved.values())
+

@@ -25,6 +25,7 @@ class Check:
 @dataclass
 class Report:
     checks: dict[str, Check] = field(default_factory=dict)
+    subgoals: list[tuple[str, bool]] = field(default_factory=list)
 
     @property
     def passed(self) -> bool:
@@ -246,7 +247,7 @@ _JAVA_LANG = {"System", "String", "Object", "Integer", "Long", "Short", "Byte", 
 
 
 def _names(text: str) -> set[str]:
-    body = _HEADER.sub(" ", _STRIP.sub(" ", text or "")) 
+    body = _HEADER.sub(" ", _STRIP.sub(" ", text or ""))
     return set(_TYPE_NAME.findall(body))
 
 
@@ -298,7 +299,7 @@ def check_kg(inst, kg: CodeKG, imp: ImpactSet, before: dict[str, JavaFile], afte
         return Check(True, detail={"callers_checked": 0})
     name = inst.methodNameBefore.rsplit("#", 1)[-1]
     src_cls = inst.methodNameBefore.rsplit("#", 1)[0]
-    if _methods(after, src_cls, name):                       # still there (overload kept): nothing dangles
+    if _methods(after, src_cls, name):
         return Check(True, detail={"callers_checked": 0})
     target = imp.target.target_class or ""
     target_simple = target.rsplit(".", 1)[-1]
@@ -316,7 +317,7 @@ def check_kg(inst, kg: CodeKG, imp: ImpactSet, before: dict[str, JavaFile], afte
         cls, mname = meta["class_fqn"], meta["name"]
         b = _methods(before, cls, mname)
         a = _methods(after, cls, mname)
-        if not a:                                            # caller itself removed/renamed: fine
+        if not a:
             continue
         checked += 1
         if moved and target and (cls == target or cls.startswith(target + ".") or target.startswith(cls + ".")):
@@ -328,7 +329,7 @@ def check_kg(inst, kg: CodeKG, imp: ImpactSet, before: dict[str, JavaFile], afte
                 if c.name != name or calls_b[(c.receiver, c.n_args)] == 0:
                     continue
                 if moved and _simple(_receiver_type(m, c.receiver)) == target_simple:
-                    continue                               
+                    continue
                 stale += 1
         if stale and (not moved or role == "caller"):
             reasons.append(f"{meta['id']} still calls {name} as before ({stale}x)")
@@ -370,6 +371,33 @@ def check_tests(inst, kg: CodeKG, wt: Path, nodes: list[str], files: list[str] |
                   "baseline_passed": len(base["passed"])})
 
 
+def subgoals(inst, imp: ImpactSet, before: dict[str, JavaFile], after: dict[str, JavaFile],
+             rep: "Report") -> list[tuple[str, bool]]:
+    t, tgt = inst.type, imp.target
+    name = inst.methodNameBefore.rsplit("#", 1)[-1]
+    src_cls = inst.methodNameBefore.rsplit("#", 1)[0]
+    removed = len(_methods(after, src_cls, name)) < len(_methods(before, src_cls, name))
+    ok = lambda k: rep.checks[k].ok if k in rep.checks else False
+    if t in ("Move Method", "Move And Rename Method"):
+        present = bool(_methods(after, tgt.target_class, tgt.new_name or name))
+        return [("removed from source", removed), ("present in target", present),
+                ("callers updated", ok("kg")), ("dependencies reachable", ok("deps")),
+                ("imports", ok("imports"))]
+    if t in ("Extract Method", "Extract And Move Method"):
+        home = src_cls if t == "Extract Method" else (tgt.target_class or src_cls)
+        sig_before = {(m.name, tuple(m.params)) for m in _methods(before, home)}
+        new = {m.name for m in _methods(after, home) if (m.name, tuple(m.params)) not in sig_before}
+        called = bool(new) and any(c.name in new for m in _methods(after, src_cls, name) for c in m.calls)
+        return [("new method exists", bool(new)), ("source calls it", called),
+                ("callers updated", ok("kg")), ("imports", ok("imports"))]
+    if t in ("Inline Method", "Move And Inline Method"):
+        targets = _methods(after, tgt.target_class, tgt.target_method) if tgt.target_method else []
+        no_left = bool(targets) and not any(c.name == name for m in targets for c in m.calls)
+        return [("removed from source", removed), ("no call left in target", no_left),
+                ("callers updated", ok("kg")), ("imports", ok("imports"))]
+    return []
+
+
 def verify(inst, kg: CodeKG, wt: Path, patch: Patch, run_tests: bool = True) -> Report:
     rep = Report()
     imp = predict_impact(kg, inst)
@@ -402,6 +430,7 @@ def verify(inst, kg: CodeKG, wt: Path, patch: Patch, run_tests: bool = True) -> 
     rep.checks["kg"] = check_kg(inst, kg, imp, before, after)
     rep.checks["deps"] = check_deps(inst, kg, imp, before, after, after_texts)
     rep.checks["imports"] = check_imports(kg, before_texts, after, after_texts)
+    rep.subgoals = subgoals(inst, imp, before, after, rep)
     if run_tests and all(rep.checks[k].ok for k in ("ast", "kg", "deps", "imports")):
         rep.checks["tests"] = check_tests(inst, kg, wt, nodes, [p for p, c in patch.files.items() if c is not None])
     return rep
